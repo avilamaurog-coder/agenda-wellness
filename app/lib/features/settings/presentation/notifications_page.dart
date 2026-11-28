@@ -33,6 +33,7 @@ class InternalNotification {
         'client_confirmation' => Icons.verified_rounded,
         'reschedule_request' => Icons.update_rounded,
         'backup' => Icons.cloud_off_rounded,
+        'pedido' => Icons.shopping_bag_outlined,
         _ => Icons.info_outline_rounded,
       };
 

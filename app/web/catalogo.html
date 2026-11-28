@@ -202,6 +202,8 @@
 
     <label class="c" for="fNombre">Tu nombre *</label>
     <input id="fNombre" maxlength="80" autocomplete="name" placeholder="Ej: Laura Gómez">
+    <label class="c" for="fTel">Tu WhatsApp *</label>
+    <input id="fTel" type="tel" maxlength="30" autocomplete="tel" placeholder="Ej: 376 462 0122 (con característica)">
     <label class="c" for="fNota">Comentarios (opcional)</label>
     <textarea id="fNota" maxlength="400" placeholder="Ej: días y horarios que te quedan bien, forma de pago, retiro o envío…"></textarea>
 
@@ -291,7 +293,7 @@ async function arrancar(){
   claveCarrito += "-" + (cat.center.id || (cat.center.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-"));
   try { carrito = JSON.parse(localStorage.getItem(claveCarrito) || "{}") || {}; } catch (e) { carrito = {}; }
   Object.keys(carrito).forEach(function(k){ if (!items[k] || !(carrito[k] > 0)) delete carrito[k]; });
-  try { $("fNombre").value = localStorage.getItem("gc-catalogo-nombre") || ""; } catch (e) {}
+  try { $("fNombre").value = localStorage.getItem("gc-catalogo-nombre") || ""; $("fTel").value = localStorage.getItem("gc-catalogo-tel") || ""; } catch (e) {}
   pintarMarca(); pintarPromos(); pintarTabs(); pintarListas(); actualizarCarrito();
   $("app").hidden = false;
 }
@@ -470,10 +472,10 @@ function pintarPanel(){
   t.appendChild(el("div", "nota", "Los precios son de referencia; el centro te confirma el total y la disponibilidad."));
 }
 
-function textoPedido(){
+function textoPedido(numero){
   var c = calcular(), tipo = tipoSel(), nombre = $("fNombre").value.trim(), nota = $("fNota").value.trim();
   var L = [];
-  L.push("¡Hola " + (cat.center.name || "") + "! Soy " + nombre + ".");
+  L.push("¡Hola " + (cat.center.name || "") + "! Soy " + nombre + "." + (numero ? " Te mandé el pedido " + numero + "." : ""));
   // Presupuesto: va sin precios (los pasa el centro). Pedido: con precios y total estimado.
   var conPrecios = tipo !== "presupuesto";
   L.push(conPrecios ? "Quiero hacer este *pedido*:" : "Quisiera un *presupuesto* por:");
@@ -489,7 +491,8 @@ function textoPedido(){
 function validar(){
   if (!calcular().filas.length) { msg("err", "Elegí al menos un ítem."); return false; }
   if (!$("fNombre").value.trim()) { msg("err", "Escribí tu nombre para que el centro sepa quién lo pide."); $("fNombre").focus(); return false; }
-  try { localStorage.setItem("gc-catalogo-nombre", $("fNombre").value.trim()); } catch (e) {}
+  if ($("fTel").value.replace(/\D/g, "").length < 10) { msg("err", "Escribí tu WhatsApp con la característica (ej: 376 462 0122)."); $("fTel").focus(); return false; }
+  try { localStorage.setItem("gc-catalogo-nombre", $("fNombre").value.trim()); localStorage.setItem("gc-catalogo-tel", $("fTel").value.trim()); } catch (e) {}
   return true;
 }
 
@@ -513,12 +516,32 @@ $("fondo").addEventListener("click", function(ev){ if (ev.target === this) cerra
 document.addEventListener("keydown", function(ev){ if (ev.key === "Escape" && !$("fondo").hidden) cerrar(); });
 Array.prototype.forEach.call(document.querySelectorAll('input[name="tipo"]'), function(r){ r.addEventListener("change", pintarPanel); });
 
-$("btnEnviar").addEventListener("click", function(){
+/* Enviar: primero se guarda el pedido en la agenda del centro (catalogo_crear_pedido, migración 15:
+   el servidor recalcula los precios) y después se abre WhatsApp con el número de pedido.
+   La ventana se abre ANTES de esperar al servidor para que el navegador no la bloquee. */
+$("btnEnviar").addEventListener("click", async function(){
   if (!validar()) return;
-  var tel = telWa(cat.center.whatsapp || cat.center.phone);
-  var url = (tel ? "https://wa.me/" + tel : "https://wa.me/") + "?text=" + encodeURIComponent(textoPedido());
-  window.open(url, "_blank", "noopener");
-  msg("ok", tel ? "Se abrió WhatsApp con tu " + tipoSel() + ". Solo falta tocar enviar." : "Se abrió WhatsApp: elegí el chat del centro y enviá el mensaje.");
+  var btn = this, tel = telWa(cat.center.whatsapp || cat.center.phone), w = window.open("", "_blank");
+  if (w) { try { w.opener = null; w.document.title = "Abriendo WhatsApp…"; } catch (e) {} }
+  btn.disabled = true; msg("", "Guardando tu " + tipoSel() + "…");
+  var numero = null, aviso = "";
+  if (cat.center.id) {
+    var items = Object.keys(carrito).map(function(k){ return { k: k, n: carrito[k] }; });
+    var r = await cliente(null).rpc("catalogo_crear_pedido", { p_center: cat.center.id, p_tipo: tipoSel(), p_nombre: $("fNombre").value.trim(),
+      p_telefono: $("fTel").value.trim(), p_nota: $("fNota").value.trim(), p_items: items });
+    if (r.error) { console.error(r.error); aviso = " (" + (r.error.message || "no se pudo guardar en la agenda") + ")"; }
+    else numero = r.data && r.data.numero;
+  }
+  btn.disabled = false;
+  var url = (tel ? "https://wa.me/" + tel : "https://wa.me/") + "?text=" + encodeURIComponent(textoPedido(numero));
+  if (w) w.location.href = url; else location.href = url;
+  if (numero) {
+    carrito = {}; try { localStorage.removeItem(claveCarrito); } catch (e) {}
+    pintarListas(); actualizarCarrito(); pintarPanel();
+    msg("ok", "Listo: tu " + tipoSel() + " " + numero + " le llegó al centro. Se abrió WhatsApp para que se lo confirmes.");
+  } else {
+    msg(aviso ? "err" : "ok", (tel ? "Se abrió WhatsApp con tu " + tipoSel() + ". Solo falta tocar enviar." : "Se abrió WhatsApp: elegí el chat del centro y enviá el mensaje.") + aviso);
+  }
 });
 $("btnImprimir").addEventListener("click", function(){
   if (!validar()) return;

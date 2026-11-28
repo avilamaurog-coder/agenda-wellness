@@ -47,6 +47,15 @@ class SettingsPage extends ConsumerWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push('/mas/reportes'),
                   ),
+                // Pedidos (página web pedidos.html, migración 15): + Pedido, pedidos del catálogo, ticket 80 mm.
+                if (user.isFrontDesk)
+                  ListTile(
+                    leading: const Icon(Icons.shopping_bag_outlined),
+                    title: const Text('Pedidos'),
+                    subtitle: const Text('Cargar pedidos, los del catálogo, envíos y ticket'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => launchUrl(Uri.base.resolve('/pedidos.html'), webOnlyWindowName: '_self'),
+                  ),
                 // Gastos del centro (página web gastos.html, migración 13): facturas leídas con IA.
                 if (user.isAdmin)
                   ListTile(
