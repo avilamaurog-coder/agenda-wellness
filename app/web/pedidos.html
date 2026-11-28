@@ -114,9 +114,11 @@
     @page{size:80mm auto;margin:0}
     html,body{background:#fff}
     body > *:not(#ticket){display:none!important}
-    #ticket{display:block;width:72mm;margin:0 4mm;color:#000;font:12px/1.35 "Courier New",ui-monospace,monospace}
+    /* Todo en negrita: en las térmicas el trazo fino sale claro y cuesta leerlo. */
+    #ticket{display:block;width:72mm;margin:0 4mm;color:#000;font:700 12px/1.35 "Courier New",ui-monospace,monospace}
+    #ticket *{font-weight:700}
     #ticket .c{text-align:center}
-    #ticket .b{font-weight:700}
+    #ticket .b{font-weight:800}
     #ticket .g{font-size:15px;font-weight:700}
     #ticket .r{display:flex;justify-content:space-between;gap:6px}
     #ticket .r span:last-child{white-space:nowrap}
