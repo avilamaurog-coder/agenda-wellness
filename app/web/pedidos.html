@@ -153,6 +153,11 @@
   <div class="box">
     <div class="barra">
       <button class="btn" type="button" id="btnNuevo">+ Pedido</button>
+      <div class="radios" style="margin:0;flex:none">
+        <label><input type="radio" name="vista" value="pedidos" checked> Pedidos</label>
+        <label><input type="radio" name="vista" value="envios"> 🚚 Envíos</label>
+      </div>
+      <a class="btn sec sm" href="/precios.html" id="lnkPrecios" hidden>🏷 Listas de precios</a>
       <input type="search" id="buscar" placeholder="Buscar por número, cliente o teléfono…">
       <select id="fEstado" aria-label="Estado">
         <option value="activos">Abiertos</option>
@@ -173,6 +178,7 @@
       </select>
     </div>
     <div class="lista" id="lista"><div class="vacio">Cargando…</div></div>
+    <div id="envios" hidden></div>
     <div class="msg" id="msg"></div>
   </div>
 </div>
@@ -192,6 +198,10 @@
       <div class="fila2">
         <div><label for="eTel">Teléfono / WhatsApp *</label><input id="eTel" type="tel" placeholder="Ej: 376 462 0122" autocomplete="off"></div>
         <div><label for="eNombre">Nombre en el pedido *</label><input id="eNombre" maxlength="80"></div>
+      </div>
+      <div class="fila2">
+        <div><label for="eLista">Lista de precios</label><select id="eLista"><option value="">General</option></select></div>
+        <div></div>
       </div>
       <div id="cliVinculado" class="clienteOk" hidden></div>
       <div id="cliEncontrados" class="encontrados"></div>
@@ -333,8 +343,15 @@ async function cargar(){
     sb.from("centers").select("id,name,address,phone,whatsapp_contact,logo_url").eq("id", rc.data).maybeSingle(),
     sb.from("products").select("id,code,name,price,promo_price,is_active").eq("is_active", true).order("name").limit(5000),
     sb.from("services").select("id,name,price,promo_price,promo_valid_until").eq("is_active", true).is("deleted_at", null).order("name"),
-    sb.from("combos").select("id,name,price").eq("is_active", true).order("name")
+    sb.from("combos").select("id,name,price").eq("is_active", true).order("name"),
+    sb.from("price_lists").select("id,name,adjust_pct,round_to,hide_missing").order("name"),
+    sb.from("price_list_items").select("list_id,product_id,price").limit(50000)
   ]);
+  // Listas de precios (migración 17). Si todavía no existen, todo usa la General.
+  estado.listas = r[4].error ? [] : (r[4].data || []); estado.preciosLista = {};
+  (r[5].data || []).forEach(function(i){ (estado.preciosLista[i.list_id] = estado.preciosLista[i.list_id] || {})[i.product_id] = Number(i.price); });
+  estado.listas.forEach(function(l){ var o = el("option", null, l.name); o.value = l.id; $("eLista").appendChild(o); });
+  $("lnkPrecios").hidden = estado.rol !== "admin";
   estado.centro = r[0].data || { id: rc.data, name: "" };
   $("nombreCentro").textContent = estado.centro.name || "";
   var hoy = hoyISO(), it = [];
@@ -356,7 +373,12 @@ async function cargarPedidos(){
 }
 
 /* ---------- lista ---------- */
+function vista(){ var r = document.querySelector('input[name="vista"]:checked'); return r ? r.value : "pedidos"; }
+Array.prototype.forEach.call(document.querySelectorAll('input[name="vista"]'), function(r){ r.addEventListener("change", pintarLista); });
 function pintarLista(){
+  var envios = vista() === "envios";
+  $("lista").hidden = envios; $("envios").hidden = !envios; $("fEstado").hidden = envios; $("fCuando").hidden = envios;
+  if (envios) return pintarEnvios();
   var cont = $("lista"), q = normal($("buscar").value), est = $("fEstado").value, cu = $("fCuando").value, hoy = hoyISO();
   var lista = estado.pedidos.filter(function(p){
     if (est === "activos" && ABIERTOS.indexOf(p.status) < 0) return false;
@@ -388,6 +410,60 @@ function pintarLista(){
 $("buscar").addEventListener("input", pintarLista);
 ["fEstado","fCuando"].forEach(function(id){ $(id).addEventListener("change", pintarLista); });
 
+/* ---------- envíos: confirmados y en camino, por día y franja ---------- */
+var DIAS = ["dom","lun","mar","mié","jue","vie","sáb"];
+function diaLargo(iso){ var d = new Date(iso + "T12:00:00"); return DIAS[d.getDay()] + " " + fecha(iso); }
+function franjaOrden(p){ var m = String(p.delivery_slot || "").match(/\d{1,2}/); return m ? ("0" + m[0]).slice(-2) : "99"; }
+function pintarEnvios(){
+  var cont = $("envios"), hoy = hoyISO(), q = normal($("buscar").value); cont.innerHTML = "";
+  var lista = estado.pedidos.filter(function(p){
+    return (p.status === "confirmado" || p.status === "en_camino") &&
+      (!q || normal(num(p) + " " + (p.client_name || "") + " " + (p.address || "") + " " + (p.client_phone || "")).indexOf(q) >= 0);
+  });
+  if (!lista.length) { cont.appendChild(el("div", "vacio", "No hay envíos ni retiros pendientes. Confirmá un pedido con fecha para verlo acá.")); return; }
+  var grupos = {};
+  lista.forEach(function(p){ var k = !p.delivery_date ? "zz-sin" : p.delivery_date < hoy ? "00-atrasados" : p.delivery_date; (grupos[k] = grupos[k] || []).push(p); });
+  Object.keys(grupos).sort().forEach(function(k){
+    var ps = grupos[k].sort(function(a, b){ return (a.delivery_date || "").localeCompare(b.delivery_date || "") || franjaOrden(a).localeCompare(franjaOrden(b)) || a.number - b.number; });
+    var env = ps.filter(function(p){ return p.delivery === "envio"; }).length, cobrar = ps.reduce(function(a, p){ return a + (p.paid ? 0 : Number(p.total) || 0); }, 0);
+    var tit = k === "zz-sin" ? "Sin fecha" : k === "00-atrasados" ? "⚠ Atrasados" : (k === hoy ? "Hoy · " : k === sumarDias(hoy, 1) ? "Mañana · " : "") + diaLargo(k);
+    var cab = el("div", "barra"); cab.style.cssText = "margin:16px 0 6px;justify-content:space-between";
+    var h = el("div"); h.appendChild(el("b", null, tit)); h.appendChild(el("span", "sub", "  " + env + " envío" + (env === 1 ? "" : "s") + " · " + (ps.length - env) + " retiro" + (ps.length - env === 1 ? "" : "s") + " · a cobrar " + plata(cobrar)));
+    cab.appendChild(h);
+    if (k !== "zz-sin") { var b = el("button", "btn sec sm", "🖨 Hoja de reparto"); b.type = "button"; b.addEventListener("click", function(){ hojaReparto(tit, ps); }); cab.appendChild(b); }
+    cont.appendChild(cab);
+    var l = el("div", "lista"); l.style.marginTop = "0";
+    ps.forEach(function(p){
+      var d = el("div", "ped"); d.tabIndex = 0;
+      d.appendChild(el("span", "num", num(p))); d.appendChild(el("span", "cli", (p.delivery_slot ? p.delivery_slot + " · " : "") + (p.client_name || "")));
+      d.appendChild(el("span", "tot", p.paid ? "Pagado" : plata(p.total)));
+      var det = el("div", "det"); det.appendChild(el("span", "pill st-" + p.status, ESTADOS[p.status]));
+      det.appendChild(document.createTextNode("  " + (p.delivery === "envio" ? "🚚 " + (p.address || "sin dirección") : "🏪 Retira en el local") + (p.client_phone ? " · " + p.client_phone : "") + (k === "00-atrasados" ? " · era el " + fecha(p.delivery_date) : "")));
+      d.appendChild(det); d.addEventListener("click", function(){ abrir(p); }); d.addEventListener("keydown", function(ev){ if (ev.key === "Enter") abrir(p); });
+      l.appendChild(d);
+    });
+    cont.appendChild(l);
+  });
+}
+/* Hoja de reparto en la térmica de 80 mm: un bloque por pedido, en orden de franja. */
+function hojaReparto(titulo, ps){
+  var t = $("ticket"), c = estado.centro; t.innerHTML = "";
+  function linea(cls, txt){ var d = el("div", cls, txt); t.appendChild(d); return d; }
+  linea("c b", c.name || ""); linea("c g", "REPARTO"); linea("c b", titulo.replace("⚠ ", ""));
+  var cobrar = ps.reduce(function(a, p){ return a + (p.paid ? 0 : Number(p.total) || 0); }, 0);
+  linea("c", ps.length + " pedidos · a cobrar " + plata(cobrar)); t.appendChild(el("hr"));
+  ps.forEach(function(p){
+    linea("b", num(p) + (p.delivery_slot ? "  " + p.delivery_slot : ""));
+    linea("b", p.client_name || ""); if (p.client_phone) linea("", "Tel: " + p.client_phone);
+    linea("", p.delivery === "envio" ? "Dir: " + (p.address || "—") : "RETIRA EN EL LOCAL");
+    linea("b", p.paid ? "PAGADO" : "COBRAR: " + plata(p.total));
+    if (p.notes_client) linea("", p.notes_client);
+    t.appendChild(el("hr"));
+  });
+  linea("c", " ");
+  window.print();
+}
+
 /* ---------- editor ---------- */
 function editable(){ var p = estado.ed; return estado.edita && !(p.id && (p.status === "entregado" || p.status === "cancelado")); }
 async function abrir(p, copia){
@@ -399,7 +475,7 @@ async function abrir(p, copia){
     ]);
     estado.ed = Object.assign({}, p, { items: (r[0].data || []).map(function(x){ return { item_type: x.item_type, ref_id: x.ref_id, code: x.code, name: x.name, qty: Number(x.qty), unit_price: Number(x.unit_price), discount: Number(x.discount) }; }), eventos: r[1].data || [] });
   } else if (p && copia) {
-    estado.ed = { status: "borrador", origin: "manual", client_id: p.client_id, client_name: p.client_name, client_phone: p.client_phone, delivery: p.delivery, address: p.address,
+    estado.ed = { status: "borrador", origin: "manual", client_id: p.client_id, client_name: p.client_name, client_phone: p.client_phone, delivery: p.delivery, address: p.address, price_list_id: p.price_list_id,
       discount: p.discount, shipping: p.shipping, notes_client: p.notes_client, items: p.items.map(function(x){ return Object.assign({}, x); }), eventos: [] };
   } else {
     estado.ed = { status: "borrador", origin: "manual", delivery: "retiro", discount: 0, shipping: 0, items: [], eventos: [] };
@@ -409,6 +485,7 @@ async function abrir(p, copia){
   $("edEstado").className = "pill st-" + e.status; $("edEstado").textContent = ESTADOS[e.status];
   $("edOrigen").textContent = e.id ? ((e.origin === "catalogo" ? "Llegó desde el catálogo" : "Cargado en la agenda") + " el " + fecha(e.created_at.slice(0,10))) : (copia ? "Copia de " + num(p) : "");
   $("eTel").value = e.client_phone || ""; $("eNombre").value = e.client_name || "";
+  $("eLista").value = e.price_list_id && estado.listas.some(function(l){ return l.id === e.price_list_id; }) ? e.price_list_id : "";
   $("eDesc").value = Number(e.discount) || 0; $("eEnvio").value = Number(e.shipping) || 0;
   document.querySelector('input[name="entrega"][value="' + (e.delivery || "retiro") + '"]').checked = true;
   $("eDir").value = e.address || ""; $("eFecha").value = e.delivery_date || ""; $("eFranja").value = e.delivery_slot || "";
@@ -455,16 +532,21 @@ function vincular(c){
   $("eNombre").value = c.nombre; if (c.telefono) $("eTel").value = c.telefono;
   if (c.direccion && !$("eDir").value) $("eDir").value = c.direccion;
   $("cliEncontrados").innerHTML = ""; $("cliNuevo").hidden = true; pintarCliente();
+  var lista = c.price_list_id || "";
+  if (lista !== $("eLista").value && (!lista || estado.listas.some(function(l){ return l.id === lista; }))) {
+    $("eLista").value = lista;
+    if (e.items.some(function(r){ return r.item_type === "producto"; })) { var n = repreciar(); if (n) msg("edMsg", "ok", "Se aplicó la lista del cliente: " + n + " precios actualizados."); }
+  }
 }
 $("btnCrearCli").addEventListener("click", async function(){
   var nom = $("nNombre").value.trim(), tel = $("eTel").value.trim();
   if (!nom) { msg("edMsg", "err", "Escribí el nombre del cliente nuevo."); return $("nNombre").focus(); }
   this.disabled = true;
   var r = await sb.from("clients").insert({ first_name: nom, last_name: $("nApellido").value.trim(), whatsapp: tel, phone: tel,
-    address: $("nDir").value.trim() || null, email: $("nEmail").value.trim() || null }).select("id,first_name,last_name,whatsapp,address").single();
+    address: $("nDir").value.trim() || null, email: $("nEmail").value.trim() || null, price_list_id: $("eLista").value || null }).select("id,first_name,last_name,whatsapp,address,price_list_id").single();
   this.disabled = false;
   if (r.error) { console.error(r.error); return msg("edMsg", "err", "No pudimos crear el cliente."); }
-  vincular({ id: r.data.id, nombre: (r.data.first_name + " " + (r.data.last_name || "")).trim(), telefono: r.data.whatsapp, direccion: r.data.address });
+  vincular({ id: r.data.id, nombre: (r.data.first_name + " " + (r.data.last_name || "")).trim(), telefono: r.data.whatsapp, direccion: r.data.address, price_list_id: r.data.price_list_id });
   msg("edMsg", "ok", "Cliente creado y vinculado al pedido.");
 });
 
@@ -478,7 +560,7 @@ $("eBuscarProd").addEventListener("input", function(){
   opcionesActuales.forEach(function(x, i){
     var o = el("div", "opcion" + (i === 0 ? " on" : "")), a = el("span");
     a.appendChild(document.createTextNode(x.name + " ")); a.appendChild(el("small", null, (x.code ? x.code + " · " : "") + x.item_type));
-    o.appendChild(a); o.appendChild(el("span", null, plata(x.price)));
+    var pv = precioItem(x); o.appendChild(a); o.appendChild(el("span", null, pv == null ? "sin precio" : plata(pv)));
     o.addEventListener("mousedown", function(ev){ ev.preventDefault(); agregar(x); });
     cont.appendChild(o);
   });
@@ -486,9 +568,27 @@ $("eBuscarProd").addEventListener("input", function(){
 });
 $("eBuscarProd").addEventListener("keydown", function(ev){ if (ev.key === "Enter" && opcionesActuales.length) { ev.preventDefault(); agregar(opcionesActuales[0]); } });
 $("eBuscarProd").addEventListener("blur", function(){ setTimeout(function(){ $("opciones").hidden = true; }, 150); });
+function listaSel(){ var id = $("eLista").value; return estado.listas.find(function(l){ return l.id === id; }) || null; }
+function precioItem(x){
+  var l = listaSel(); if (x.item_type !== "producto" || !l) return x.price;
+  var p = (estado.preciosLista[l.id] || {})[x.ref_id]; if (p != null) return p;
+  if (l.adjust_pct != null) { var v = x.price * (1 + Number(l.adjust_pct) / 100), red = Number(l.round_to) || 0; return red > 0 ? Math.round(v / red) * red : Math.round(v * 100) / 100; }
+  return l.hide_missing ? null : x.price;
+}
+function repreciar(){
+  var e = estado.ed, cambio = 0;
+  e.items.forEach(function(r){ if (r.item_type !== "producto") return; var x = estado.items.find(function(i){ return i.ref_id === r.ref_id; }); if (!x) return; var v = precioItem(x); if (v != null && v !== r.unit_price) { r.unit_price = v; cambio++; } });
+  pintarRenglones(); return cambio;
+}
+$("eLista").addEventListener("change", function(){
+  var e = estado.ed; if (!e || !e.items.some(function(r){ return r.item_type === "producto"; })) return;
+  if (confirm("¿Actualizar los precios de los productos con la lista «" + (listaSel() ? listaSel().name : "General") + "»?")) { var n = repreciar(); msg("edMsg", "ok", n + " precios actualizados."); }
+});
 function agregar(x){
   var e = estado.ed, ya = e.items.find(function(r){ return r.ref_id && r.ref_id === x.ref_id; });
-  if (ya) ya.qty += 1; else e.items.push({ item_type: x.item_type, ref_id: x.ref_id, code: x.code, name: x.name, qty: 1, unit_price: x.price, discount: 0 });
+  var pr = precioItem(x);
+  if (pr == null) { msg("edMsg", "err", x.name + " no tiene precio en la lista elegida. Cargalo a mano o cambiá la lista."); pr = x.price; }
+  if (ya) ya.qty += 1; else e.items.push({ item_type: x.item_type, ref_id: x.ref_id, code: x.code, name: x.name, qty: 1, unit_price: pr, discount: 0 });
   $("eBuscarProd").value = ""; $("opciones").hidden = true; pintarRenglones(); $("eBuscarProd").focus();
 }
 $("btnLibre").addEventListener("click", function(){ estado.ed.items.push({ item_type: "otro", ref_id: null, code: null, name: "", qty: 1, unit_price: 0, discount: 0 }); pintarRenglones(); });
@@ -527,7 +627,7 @@ Array.prototype.forEach.call(document.querySelectorAll('input[name="entrega"]'),
 /* Guardar */
 function datos(){
   var e = estado.ed;
-  return { id: e.id || null, client_id: e.client_id || null, client_name: $("eNombre").value.trim(), client_phone: $("eTel").value.trim(),
+  return { id: e.id || null, client_id: e.client_id || null, client_name: $("eNombre").value.trim(), client_phone: $("eTel").value.trim(), price_list_id: $("eLista").value || null,
     delivery: document.querySelector('input[name="entrega"]:checked').value, address: $("eDir").value.trim() || null,
     delivery_date: $("eFecha").value || null, delivery_slot: $("eFranja").value.trim() || null,
     discount: Number($("eDesc").value) || 0, shipping: Number($("eEnvio").value) || 0,

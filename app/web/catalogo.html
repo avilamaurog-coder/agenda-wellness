@@ -284,7 +284,10 @@ async function arrancar(){
   // Con ?c=<centro> se muestra ese centro. Sin ?c (enlaces viejos): el propio centro si hay sesión,
   // y si no, el catálogo público por defecto.
   var cid = idDelEnlace(), tk = tokenSesion(), propio = false, r;
-  if (cid) r = await cliente(null).rpc("public_catalog", { p_center: cid });
+  // Con &l=<enlace de lista>: los precios de esa lista de precios (migración 17).
+  var lista = new URLSearchParams(location.search).get("l");
+  if (cid && lista) r = await cliente(null).rpc("public_catalog_lista", { p_center: cid, p_token: lista });
+  else if (cid) r = await cliente(null).rpc("public_catalog", { p_center: cid });
   else {
     r = await cliente(tk).rpc("public_catalog");
     propio = !!tk && !r.error;
@@ -317,7 +320,7 @@ function armarItems(){
   (cat.combos||[]).forEach(function(c){ items["c:"+c.id] = { clave:"c:"+c.id, tipo:"Combos", nombre:c.name, desc:c.description || "",
     extra: (c.services||[]).join(" + "), img:null, precio:precioDe(c) }; });
   (cat.products||[]).forEach(function(p){ items["p:"+p.id] = { clave:"p:"+p.id, tipo:"Productos", nombre:p.name, desc:p.description, cat:[p.category, p.brand].filter(Boolean).join(" · "),
-    extra:"", img:p.image_url, precio:precioDe(p) }; });
+    extra: Number(p.min_qty) > 1 ? "Mínimo " + p.min_qty + " unidades" : "", img:p.image_url, precio:precioDe(p), minimo: Number(p.min_qty) || 1 }; });
 }
 
 function pintarMarca(){
@@ -435,6 +438,9 @@ function control(k){
 
 function cambiar(k, n){
   n = Math.max(0, Math.min(999, n|0));
+  // Cantidad mínima por producto (listas de precios): al agregar va al mínimo; por debajo, se quita.
+  var minimo = items[k] && items[k].minimo || 1;
+  if (n > 0 && n < minimo) n = (carrito[k] || 0) > n ? 0 : minimo;
   if (n) carrito[k] = n; else delete carrito[k];
   try { localStorage.setItem(claveCarrito, JSON.stringify(carrito)); } catch (e) {}
   // Se reemplaza solo la tarjeta tocada para no perder el lugar en la página.
@@ -478,6 +484,7 @@ function pintarPanel(){
   if (c.ahorro > 0) linea("Ahorro por promos", "− " + pesos(c.ahorro));
   linea("Total estimado", pesos(c.total), "tot");
   if (c.consultar) t.appendChild(el("div", "nota", c.consultar + (c.consultar === 1 ? " ítem tiene" : " ítems tienen") + " precio a consultar y no está sumado."));
+  if (Number(cat.min_order) > 0) t.appendChild(el("div", "nota", (c.total < Number(cat.min_order) ? "⚠ " : "") + "Pedido mínimo: " + pesos(cat.min_order) + "."));
   t.appendChild(el("div", "nota", "Los precios son de referencia; el centro te confirma el total y la disponibilidad."));
 }
 
@@ -500,6 +507,7 @@ function textoPedido(numero){
 }
 function validar(){
   if (!calcular().filas.length) { msg("err", "Elegí al menos un ítem."); return false; }
+  if (Number(cat.min_order) > 0 && tipoSel() !== "presupuesto" && calcular().total < Number(cat.min_order)) { msg("err", "El pedido mínimo es de " + pesos(cat.min_order) + "."); return false; }
   if (!$("fNombre").value.trim()) { msg("err", "Escribí tu nombre para que el centro sepa quién lo pide."); $("fNombre").focus(); return false; }
   if ($("fTel").value.replace(/\D/g, "").length < 10) { msg("err", "Escribí tu WhatsApp con la característica (ej: 376 462 0122)."); $("fTel").focus(); return false; }
   if (entregaSel() === "envio" && $("fDir").value.trim().length < 5) { msg("err", "Escribí la dirección de envío (calle, número y localidad)."); $("fDir").focus(); return false; }
@@ -548,7 +556,8 @@ $("btnEnviar").addEventListener("click", async function(){
     var items = Object.keys(carrito).map(function(k){ return { k: k, n: carrito[k] }; });
     var r = await cliente(null).rpc("catalogo_crear_pedido", { p_center: cat.center.id, p_tipo: tipoSel(), p_nombre: $("fNombre").value.trim(),
       p_telefono: $("fTel").value.trim(), p_nota: $("fNota").value.trim(), p_items: items,
-      p_entrega: entregaSel(), p_direccion: entregaSel() === "envio" ? $("fDir").value.trim() : null });
+      p_entrega: entregaSel(), p_direccion: entregaSel() === "envio" ? $("fDir").value.trim() : null,
+      p_lista: new URLSearchParams(location.search).get("l") || null });
     if (r.error) { console.error(r.error); aviso = " (" + (r.error.message || "no se pudo guardar en la agenda") + ")"; }
     else numero = r.data && r.data.numero;
   }

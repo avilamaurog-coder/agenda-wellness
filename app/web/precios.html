@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#141416">
+<title>Listas de precios · Agenda Wellness</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!--
+  GRUPO CAPYBARA · Agenda Wellness · Listas de precios (pedidos fase 2, 28/11/2026)
+  Se publica junto con la app: agenda.grupocapybara.online/precios.html (acceso desde Pedidos).
+  - La General son los precios de cada producto (se cambian en Carga de productos).
+  - Cada lista: precio cargado por producto, o regla "% sobre la General" con redondeo; opción de ocultar
+    los productos sin precio; pedido mínimo; cantidad mínima por producto.
+  - Importar / exportar Excel o CSV (Código · Precio · Mínimo), con vista previa.
+  - Enlace propio por lista para el catálogo (/catalogo?c=<centro>&l=<enlace>), que se puede cambiar.
+  - Clientes de cada lista (clients.price_list_id).
+  - Solo el administrador edita (la base también lo controla). Migración 17.
+-->
+<style>
+  :root{--bg:#141416;--card:#1C1E22;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E;--warn:#E8C27A;--info:#8FB8DE}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  [hidden]{display:none!important}
+  header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(20,20,22,.96);z-index:5}
+  header h1{font-size:18px;margin:0;color:var(--head);font-weight:700}
+  header .sp{flex:1}
+  header .centro{color:var(--muted);font-size:13px}
+  .wrap{max-width:1150px;margin:0 auto;padding:18px 14px 60px;display:grid;grid-template-columns:260px 1fr;gap:16px;align-items:start}
+  @media(max-width:820px){.wrap{grid-template-columns:1fr}}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+  .box h2{font-size:16px;margin:0 0 6px;color:var(--head)}
+  .sub{margin:0;color:var(--muted);font-size:13.5px}
+  label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;background:#141416;color:var(--head);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:9px 11px;font:inherit;font-size:14.5px}
+  input:focus,select:focus{outline:none;border-color:var(--gold)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:11px;padding:10px 15px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;background:var(--gold);color:#141416;white-space:nowrap;text-decoration:none}
+  .btn:hover{background:var(--gold2)}
+  .btn.sec{background:transparent;color:var(--head);border:1px solid rgba(255,255,255,.18)}
+  .btn.wa{background:#25D366;color:#0b2914}
+  .btn.sm{padding:6px 10px;font-size:13px;border-radius:9px}
+  .btn.peligro{color:var(--err)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .acciones{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+  .msg{font-size:14px;margin-top:10px;min-height:1.2em;white-space:pre-line}
+  .msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+  .listas{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .lst{background:#141416;border:1px solid var(--line);border-radius:10px;padding:9px 11px;cursor:pointer}
+  .lst.on{border-color:var(--gold);background:rgba(212,166,74,.1)}
+  .lst b{color:var(--head)} .lst small{display:block;color:var(--muted);font-size:12.5px}
+  .fila3{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  @media(max-width:620px){.fila3{grid-template-columns:1fr 1fr}}
+  .chk{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--head);font-weight:600;font-size:14px}
+  .chk input{width:auto}
+  .enlace{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .enlace input{flex:1;min-width:220px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+  .tablewrap{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:12px;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:12.5px;position:sticky;top:0;background:var(--card);z-index:1}
+  td.r,th.r{text-align:right}
+  td.cod{font-family:ui-monospace,Consolas,monospace;color:var(--gold2)}
+  td input{padding:6px 8px;font-size:14px;width:110px}
+  td input.mq{width:64px}
+  td .regla{color:var(--muted);font-size:12px}
+  tr.cambio td{background:rgba(212,166,74,.07)}
+  .vacio{color:var(--muted);text-align:center;padding:18px}
+  .chip{border-radius:999px;padding:3px 11px;font-size:13px;font-weight:700}
+  .chip.ok{background:rgba(123,197,154,.15);color:var(--ok)} .chip.err{background:rgba(232,144,126,.13);color:var(--err)} .chip.igual{background:rgba(255,255,255,.07);color:var(--muted)}
+  .clientes{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .cli{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#141416;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:14px}
+  #login{max-width:420px;margin:60px auto}
+</style>
+</head>
+<body>
+<header>
+  <a class="btn sec sm" href="/pedidos.html">← Pedidos</a>
+  <h1>🏷 Listas de precios</h1>
+  <span class="sp"></span>
+  <span class="centro" id="nombreCentro"></span>
+</header>
+
+<div id="login" class="box" hidden style="max-width:420px;margin:60px auto">
+  <h2>Entrá con tu cuenta de la agenda</h2>
+  <form id="formLogin">
+    <label for="lgEmail">Correo</label><input id="lgEmail" type="email" autocomplete="username" required>
+    <label for="lgPass">Contraseña</label><input id="lgPass" type="password" autocomplete="current-password" required>
+    <div class="acciones"><button class="btn" type="submit">Entrar</button></div>
+    <div class="msg" id="lgMsg"></div>
+  </form>
+</div>
+
+<div id="sinPermiso" class="box" hidden style="max-width:520px;margin:60px auto">
+  <h2>Solo para el administrador</h2><p class="sub">Las listas de precios las arma el administrador del centro.</p>
+</div>
+
+<div class="wrap" id="app" hidden>
+  <div>
+    <div class="box">
+      <h2>Listas</h2>
+      <p class="sub">La General son los precios de cada producto. Las demás salen de ahí.</p>
+      <div class="listas" id="listas"></div>
+      <div class="acciones"><button class="btn sm" type="button" id="btnNueva">+ Nueva lista</button></div>
+    </div>
+  </div>
+
+  <div>
+    <!-- General -->
+    <div class="box" id="cajaGeneral" hidden>
+      <h2>Lista General</h2>
+      <p class="sub">Son los precios (y promos) de cada producto. Se cambian en <a href="/productos-masivo.html" style="color:var(--gold2)">Carga de productos</a> o en la app. Los clientes sin lista asignada compran con estos precios, y el catálogo general los muestra.</p>
+    </div>
+
+    <!-- Lista elegida -->
+    <div id="cajaLista" hidden>
+      <div class="box">
+        <h2 id="tituloLista">Lista</h2>
+        <div class="fila3">
+          <div style="grid-column:span 2"><label for="lNombre">Nombre *</label><input id="lNombre" maxlength="60" placeholder="Ej: Mayorista"></div>
+          <div><label for="lAjuste">Regla: % sobre la General</label><input id="lAjuste" type="number" step="0.5" placeholder="Ej: -15"></div>
+          <div><label for="lRedondeo">Redondear a</label>
+            <select id="lRedondeo"><option value="0">Sin redondeo</option><option value="1">$ 1</option><option value="10">$ 10</option><option value="50">$ 50</option><option value="100">$ 100</option></select></div>
+        </div>
+        <div class="fila3">
+          <div><label for="lMinimo">Pedido mínimo $ (catálogo)</label><input id="lMinimo" type="number" min="0" step="1" value="0"></div>
+          <div style="grid-column:span 3"><label class="chk"><input type="checkbox" id="lOcultar"> Ocultar en el catálogo los productos sin precio en esta lista (ni regla)</label></div>
+        </div>
+        <div class="acciones">
+          <button class="btn" type="button" id="btnGuardarLista">Guardar lista</button>
+          <button class="btn sec sm peligro" type="button" id="btnBorrarLista">Borrar lista</button>
+        </div>
+        <div class="msg" id="msgLista"></div>
+      </div>
+
+      <div class="box" id="cajaEnlace">
+        <h2>Catálogo de esta lista</h2>
+        <p class="sub">Mandale este enlace a los clientes de la lista: ven el catálogo con estos precios y sus pedidos llegan con la lista ya puesta. No muestra el nombre de la lista.</p>
+        <div class="enlace">
+          <input id="lEnlace" readonly onclick="this.select()" aria-label="Enlace del catálogo de la lista">
+          <button class="btn sec sm" type="button" id="btnCopiar">Copiar</button>
+          <a class="btn wa sm" id="btnWaLista" target="_blank" rel="noopener">WhatsApp</a>
+          <button class="btn sec sm peligro" type="button" id="btnCambiarEnlace">Cambiar enlace</button>
+        </div>
+      </div>
+
+      <div class="box">
+        <h2>Precios por producto</h2>
+        <p class="sub">Vacío = usa la regla (o la General si no hay regla). Los cambios se guardan con «Guardar precios».</p>
+        <div class="acciones">
+          <input type="search" id="buscar" placeholder="Buscar por código o nombre…" style="flex:1;min-width:180px;width:auto">
+          <label class="btn sec sm" for="fImportar" style="margin:0">⬆ Importar Excel/CSV</label>
+          <input id="fImportar" type="file" accept=".xlsx,.xls,.csv,.ods" hidden>
+          <button class="btn sec sm" type="button" id="btnExportar">⬇ Exportar</button>
+          <button class="btn" type="button" id="btnGuardarPrecios">Guardar precios</button>
+        </div>
+        <div class="msg" id="msgPrecios"></div>
+        <div class="tablewrap">
+          <table>
+            <thead><tr><th>Código</th><th>Producto</th><th class="r">General</th><th class="r">En la lista</th><th class="r">Queda</th><th class="r">Mín.</th></tr></thead>
+            <tbody id="tabla"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="box">
+        <h2>Clientes con esta lista</h2>
+        <div class="acciones" style="margin-top:4px">
+          <input type="search" id="buscarCli" placeholder="Buscar cliente por nombre o teléfono para asignarle la lista…" style="flex:1;width:auto">
+        </div>
+        <div class="clientes" id="cliOpciones"></div>
+        <div class="clientes" id="cliAsignados"></div>
+        <div class="msg" id="msgCli"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+(function(){
+"use strict";
+var SB_URL = "https://qmjrndimibjoxrigvmgt.supabase.co";
+var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFtanJuZGltaWJqb3hyaWd2bWd0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyODY1MTQsImV4cCI6MjExMDg2MjUxNH0.HNS36EbHA7FO84XTXsr6JN9CElkwoep8CbBd8wDm84c";
+var CLAVE_SESION = "sb-qmjrndimibjoxrigvmgt-auth-token";
+var BASE_CATALOGO = "https://agenda.grupocapybara.online/catalogo";
+
+function $(id){ return document.getElementById(id); }
+function el(tag, cls, txt){ var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function msg(id, tipo, t){ $(id).className = "msg " + (tipo||""); $(id).textContent = t || ""; }
+function plata(n){ if (n == null) return "—"; var x = Number(n), dec = Math.round(x * 100) % 100 ? 2 : 0; return "$ " + x.toLocaleString("es-AR", { minimumFractionDigits: dec, maximumFractionDigits: 2 }); }
+function normal(s){ return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g, " ").trim(); }
+function token(){ var a = new Uint8Array(16); crypto.getRandomValues(a); return Array.prototype.map.call(a, function(b){ return b.toString(16).padStart(2, "0"); }).join(""); }
+function numero(v){
+  if (v == null || v === "") return null;
+  if (typeof v === "number") return v;
+  var s = String(v).replace(/[^\d,.\-]/g, ""); if (!s) return NaN;
+  if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  return Number(s);
+}
+function codigo(v){ var t = v == null ? "" : String(v).replace(/\s+/g, " ").trim(); return /^\d+\.0+$/.test(t) ? t.replace(/\.0+$/, "") : t; }
+
+(function prepararSesion(){
+  try {
+    var crudo = localStorage.getItem(CLAVE_SESION); if (!crudo) return;
+    var s = JSON.parse(crudo); if (typeof s === "string") s = JSON.parse(s);
+    if (s && s.currentSession) s = s.currentSession;
+    if (!s || !s.access_token) return;
+    if (!s.expires_at) { var pl = JSON.parse(atob(s.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))); s.expires_at = pl.exp; }
+    localStorage.setItem(CLAVE_SESION, JSON.stringify(s));
+  } catch (e) {}
+})();
+var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: CLAVE_SESION, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+
+/* productos: {id, code, name, base}; items: lista → {product_id: {price, min_qty}}; cambios: product_id → {price|null, min_qty} */
+var estado = { centro: null, listas: [], productos: [], items: {}, sel: null, cambios: {}, clientes: [] };
+
+async function arrancar(){
+  var r = await sb.auth.getSession(), ses = r.data && r.data.session;
+  if (!ses) { $("login").hidden = false; return; }
+  try { await cargar(); } catch (e) { console.error(e); $("login").hidden = false; msg("lgMsg", "err", e.message || "No pudimos abrir tu centro."); }
+}
+$("formLogin").addEventListener("submit", async function(ev){
+  ev.preventDefault(); msg("lgMsg", "", "Entrando…");
+  var r = await sb.auth.signInWithPassword({ email: $("lgEmail").value.trim(), password: $("lgPass").value });
+  if (r.error) return msg("lgMsg", "err", "Correo o contraseña incorrectos.");
+  $("lgPass").value = ""; try { await cargar(); $("login").hidden = true; } catch (e) { msg("lgMsg", "err", e.message || "No pudimos abrir tu centro."); }
+});
+async function cargar(){
+  var rc = await sb.rpc("current_center_id"), rr = await sb.rpc("agenda_rol");
+  if (rc.error || !rc.data) throw new Error("Tu cuenta todavía no tiene un centro activo en la agenda.");
+  if (rr.data !== "admin") { $("sinPermiso").hidden = false; return; }
+  var r = await Promise.all([
+    sb.from("centers").select("id,name").eq("id", rc.data).maybeSingle(),
+    sb.from("products").select("id,code,name,price,promo_price").eq("is_active", true).order("name").limit(5000),
+    sb.from("price_lists").select("*").order("name"),
+    sb.from("price_list_items").select("list_id,product_id,price,min_qty").limit(50000),
+    sb.from("clients").select("id,first_name,last_name,whatsapp,phone,price_list_id").is("deleted_at", null).order("first_name").limit(5000)
+  ]);
+  if (r[2].error) throw new Error("Falta aplicar la migración 17 (listas de precios).");
+  estado.centro = r[0].data || { id: rc.data };
+  $("nombreCentro").textContent = estado.centro.name || "";
+  estado.productos = (r[1].data || []).map(function(p){ return { id: p.id, code: p.code, name: p.name, base: Number(p.promo_price) > 0 ? Number(p.promo_price) : Number(p.price) || 0 }; });
+  estado.listas = r[2].data || [];
+  estado.items = {};
+  (r[3].data || []).forEach(function(i){ (estado.items[i.list_id] = estado.items[i.list_id] || {})[i.product_id] = { price: Number(i.price), min_qty: i.min_qty }; });
+  estado.clientes = r[4].data || [];
+  $("app").hidden = false;
+  pintarListas(); elegir(estado.sel && estado.listas.find(function(l){ return l.id === estado.sel.id; }) || null);
+}
+
+/* Precio que queda en la lista (igual que agenda_precio_lista en la base). */
+function precioEn(l, p){
+  if (!l) return p.base;
+  var c = estado.cambios[p.id], it = c ? (c.price != null ? { price: c.price } : null) : (estado.items[l.id] || {})[p.id];
+  if (it && it.price != null) return it.price;
+  var aj = $("lAjuste").value === "" ? null : Number($("lAjuste").value), red = Number($("lRedondeo").value) || 0;
+  if (aj != null && !isNaN(aj)) { var v = p.base * (1 + aj / 100); return red > 0 ? Math.round(v / red) * red : Math.round(v * 100) / 100; }
+  if ($("lOcultar").checked) return null;
+  return p.base;
+}
+
+function pintarListas(){
+  var cont = $("listas"); cont.innerHTML = "";
+  function item(l, nombre, detalle){
+    var d = el("div", "lst" + ((estado.sel ? estado.sel.id : null) === (l ? l.id : null) && (l || estado.selGeneral) ? " on" : ""));
+    d.appendChild(el("b", null, nombre)); d.appendChild(el("small", null, detalle));
+    d.addEventListener("click", function(){ elegir(l, !l); }); cont.appendChild(d);
+  }
+  var sinLista = estado.clientes.filter(function(c){ return !c.price_list_id; }).length;
+  item(null, "General", "Precio de cada producto · " + sinLista + " clientes");
+  estado.listas.forEach(function(l){
+    var n = estado.clientes.filter(function(c){ return c.price_list_id === l.id; }).length;
+    var regla = l.adjust_pct != null ? (Number(l.adjust_pct) > 0 ? "+" : "") + Number(l.adjust_pct) + " %" : "precios cargados";
+    item(l, l.name, regla + " · " + n + " clientes");
+  });
+}
+
+function elegir(l, general){
+  if (Object.keys(estado.cambios).length && !confirm("Hay precios sin guardar en esta lista. ¿Descartarlos?")) return;
+  estado.cambios = {}; estado.sel = l || null; estado.selGeneral = !!general;
+  $("cajaGeneral").hidden = !general; $("cajaLista").hidden = !(l || estado.nueva);
+  msg("msgLista"); msg("msgPrecios"); msg("msgCli");
+  if (l || estado.nueva) {
+    var x = l || { name: "", adjust_pct: null, round_to: 0, hide_missing: false, min_order: 0 };
+    $("tituloLista").textContent = l ? "Lista " + l.name : "Nueva lista";
+    $("lNombre").value = x.name; $("lAjuste").value = x.adjust_pct == null ? "" : Number(x.adjust_pct);
+    $("lRedondeo").value = String(Number(x.round_to) || 0); $("lOcultar").checked = !!x.hide_missing; $("lMinimo").value = Number(x.min_order) || 0;
+    $("btnBorrarLista").hidden = !l; $("cajaEnlace").hidden = !l;
+    if (l) { var url = BASE_CATALOGO + "?c=" + estado.centro.id + "&l=" + l.link_token; $("lEnlace").value = url;
+      $("btnWaLista").href = "https://wa.me/?text=" + encodeURIComponent("Te paso nuestro catálogo con tus precios: " + url); }
+    pintarTabla(); pintarClientes();
+  }
+  estado.nueva = false; pintarListas();
+}
+$("btnNueva").addEventListener("click", function(){ estado.nueva = true; elegir(null, false); $("lNombre").focus(); });
+
+/* Guardar la configuración de la lista */
+$("btnGuardarLista").addEventListener("click", async function(){
+  var nombre = $("lNombre").value.trim(); if (!nombre) return msg("msgLista", "err", "Poné un nombre a la lista.");
+  var aj = $("lAjuste").value === "" ? null : Number($("lAjuste").value);
+  if (aj != null && (isNaN(aj) || aj <= -100 || aj > 500)) return msg("msgLista", "err", "La regla tiene que estar entre -99 % y +500 %.");
+  var d = { name: nombre, adjust_pct: aj, round_to: Number($("lRedondeo").value) || 0, hide_missing: $("lOcultar").checked, min_order: Number($("lMinimo").value) || 0 };
+  var r = estado.sel ? await sb.from("price_lists").update(d).eq("id", estado.sel.id).select().single() : await sb.from("price_lists").insert(d).select().single();
+  if (r.error) { console.error(r.error); return msg("msgLista", "err", /duplicate|unique/.test(r.error.message) ? "Ya hay una lista con ese nombre." : "No pudimos guardar la lista."); }
+  var i = estado.listas.findIndex(function(x){ return x.id === r.data.id; }); if (i >= 0) estado.listas[i] = r.data; else estado.listas.push(r.data);
+  estado.sel = r.data; var pend = estado.cambios; estado.cambios = {}; elegir(r.data); estado.cambios = pend; pintarTabla();
+  msg("msgLista", "ok", "Lista guardada." + (Object.keys(pend).length ? " Ahora guardá los precios." : ""));
+});
+$("btnBorrarLista").addEventListener("click", async function(){
+  var l = estado.sel; if (!l) return;
+  var n = estado.clientes.filter(function(c){ return c.price_list_id === l.id; }).length;
+  if (!confirm("¿Borrar la lista «" + l.name + "»?" + (n ? " Sus " + n + " clientes pasan a la General." : "") + " Su enlace deja de funcionar. Los pedidos ya hechos no cambian.")) return;
+  var r = await sb.from("price_lists").delete().eq("id", l.id);
+  if (r.error) return msg("msgLista", "err", "No pudimos borrar la lista.");
+  estado.cambios = {}; estado.sel = null; await cargar(); elegir(null, true);
+});
+["lAjuste","lRedondeo","lOcultar"].forEach(function(id){ $(id).addEventListener("input", pintarTabla); $(id).addEventListener("change", pintarTabla); });
+
+/* Enlace */
+$("btnCopiar").addEventListener("click", async function(){ try { await navigator.clipboard.writeText($("lEnlace").value); } catch (e) { $("lEnlace").select(); document.execCommand("copy"); } this.textContent = "¡Copiado!"; var b = this; setTimeout(function(){ b.textContent = "Copiar"; }, 2000); });
+$("btnCambiarEnlace").addEventListener("click", async function(){
+  var l = estado.sel; if (!l || !confirm("Se crea un enlace nuevo y el actual deja de funcionar (los clientes que lo tengan van a ver «no disponible»). ¿Seguir?")) return;
+  var r = await sb.from("price_lists").update({ link_token: token() }).eq("id", l.id).select().single();
+  if (r.error) return msg("msgLista", "err", "No pudimos cambiar el enlace.");
+  var i = estado.listas.findIndex(function(x){ return x.id === l.id; }); estado.listas[i] = r.data; elegir(r.data);
+  msg("msgLista", "ok", "Enlace nuevo listo. Mandáselo a los clientes de la lista.");
+});
+
+/* Tabla de precios */
+function pintarTabla(){
+  var l = estado.sel, tb = $("tabla"), q = normal($("buscar").value); tb.innerHTML = "";
+  var lista = estado.productos.filter(function(p){ return !q || normal((p.code || "") + " " + p.name).indexOf(q) >= 0; });
+  if (!lista.length) { tb.innerHTML = '<tr><td colspan="6" class="vacio">No hay productos con ese filtro.</td></tr>'; return; }
+  lista.slice(0, 400).forEach(function(p){
+    var it = l ? (estado.items[l.id] || {})[p.id] : null, c = estado.cambios[p.id];
+    var val = c ? c.price : it ? it.price : null, mq = c ? c.min_qty : it ? it.min_qty : 1;
+    var tr = el("tr", c ? "cambio" : ""); tr.appendChild(el("td", "cod", p.code || "—")); tr.appendChild(el("td", null, p.name)); tr.appendChild(el("td", "r", plata(p.base)));
+    var tdP = el("td", "r"), inP = el("input"); inP.type = "number"; inP.min = "0"; inP.step = "0.01"; inP.placeholder = "regla"; inP.value = val == null ? "" : val;
+    var tdQ = el("td", "r"), inQ = el("input", "mq"); inQ.type = "number"; inQ.min = "1"; inQ.step = "1"; inQ.value = mq;
+    var tdR = el("td", "r");
+    function queda(){ var v = precioEn(l, p); tdR.textContent = v == null ? "oculto" : plata(v); }
+    function cambio(){ estado.cambios[p.id] = { price: inP.value === "" ? null : Number(inP.value), min_qty: Math.max(1, parseInt(inQ.value, 10) || 1) }; tr.className = "cambio"; queda(); }
+    inP.addEventListener("input", cambio); inQ.addEventListener("input", cambio);
+    tdP.appendChild(inP); tdQ.appendChild(inQ); tr.appendChild(tdP); tr.appendChild(tdR); tr.appendChild(tdQ); queda();
+    tb.appendChild(tr);
+  });
+  if (lista.length > 400) { var tr = el("tr"), td = el("td", "vacio", "Se muestran 400 de " + lista.length + ". Usá el buscador."); td.colSpan = 6; tr.appendChild(td); tb.appendChild(tr); }
+}
+$("buscar").addEventListener("input", pintarTabla);
+
+$("btnGuardarPrecios").addEventListener("click", async function(){
+  var l = estado.sel; if (!l) return msg("msgPrecios", "err", "Primero guardá la lista.");
+  var ids = Object.keys(estado.cambios); if (!ids.length) return msg("msgPrecios", "", "No hay cambios para guardar.");
+  var sube = [], borra = [];
+  // Precio vacío = vuelve a la regla (se borra el precio cargado de ese producto).
+  ids.forEach(function(pid){ var c = estado.cambios[pid]; if (c.price == null || isNaN(c.price)) borra.push(pid); else sube.push({ list_id: l.id, product_id: pid, price: c.price, min_qty: c.min_qty }); });
+  this.disabled = true; msg("msgPrecios", "", "Guardando…");
+  var err = null;
+  for (var i = 0; i < sube.length && !err; i += 500) { var r = await sb.from("price_list_items").upsert(sube.slice(i, i + 500), { onConflict: "list_id,product_id" }); err = r.error; }
+  if (!err && borra.length) { var r2 = await sb.from("price_list_items").delete().eq("list_id", l.id).in("product_id", borra); err = r2.error; }
+  this.disabled = false;
+  if (err) { console.error(err); return msg("msgPrecios", "err", "No pudimos guardar los precios."); }
+  var it = estado.items[l.id] = estado.items[l.id] || {};
+  sube.forEach(function(x){ it[x.product_id] = { price: x.price, min_qty: x.min_qty }; }); borra.forEach(function(pid){ delete it[pid]; });
+  estado.cambios = {}; pintarTabla(); pintarListas();
+  msg("msgPrecios", "ok", "Listo: " + sube.length + " precios guardados" + (borra.length ? " y " + borra.length + " vuelven a la regla." : "."));
+});
+
+/* Importar Excel/CSV: Código · Precio · Mínimo (opcional) */
+$("fImportar").addEventListener("change", function(){
+  var f = this.files[0]; this.value = ""; if (!f || !estado.sel) return msg("msgPrecios", "err", "Primero guardá la lista.");
+  var lector = new FileReader();
+  lector.onload = function(){
+    try {
+      var wb = XLSX.read(lector.result, { type: "array" }), filas = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: "" });
+      filas = filas.filter(function(r){ return r.some(function(c){ return String(c).trim() !== ""; }); });
+      var t = (filas[0] || []).map(normal), pc = 0, pp = 1, pm = 2, ini = 0;
+      var ic = t.findIndex(function(x){ return ["codigo","cod","sku","referencia","ref"].indexOf(x) >= 0; }), ip = t.findIndex(function(x){ return /^precio/.test(x) || x === "valor" || x === "importe"; }), im = t.findIndex(function(x){ return /^(minimo|min|cantidad minima|min\.)$/.test(x); });
+      if (ic >= 0 && ip >= 0) { pc = ic; pp = ip; pm = im; ini = 1; } else if (isNaN(numero(filas[0] && filas[0][1]))) ini = 1;
+      var porCod = {}; estado.productos.forEach(function(p){ if (p.code) porCod[normal(p.code)] = p; });
+      var ok = 0, igual = 0, errores = [];
+      for (var i = ini; i < filas.length; i++) {
+        var c = codigo(filas[i][pc]), p = porCod[normal(c)], pr = numero(filas[i][pp]), mq = pm >= 0 ? numero(filas[i][pm]) : null;
+        if (!p) { errores.push("fila " + (i + 1) + ": código «" + c + "» no existe"); continue; }
+        if (pr == null || isNaN(pr) || pr < 0) { errores.push("fila " + (i + 1) + ": precio inválido"); continue; }
+        var ant = (estado.items[estado.sel.id] || {})[p.id], nq = mq && mq >= 1 ? Math.round(mq) : (ant ? ant.min_qty : 1);
+        if (ant && ant.price === pr && ant.min_qty === nq) { igual++; continue; }
+        estado.cambios[p.id] = { price: pr, min_qty: nq }; ok++;
+      }
+      pintarTabla();
+      msg("msgPrecios", errores.length ? "err" : "ok", ok + " precios para guardar, " + igual + " sin cambios" + (errores.length ? ", " + errores.length + " con errores:\n" + errores.slice(0, 8).join("\n") + (errores.length > 8 ? "\n…" : "") : ".") + (ok ? "\nRevisalos (quedan marcados) y tocá «Guardar precios»." : ""));
+    } catch (e) { console.error(e); msg("msgPrecios", "err", "No pudimos leer ese archivo. Guardalo como Excel (.xlsx) o CSV."); }
+  };
+  lector.readAsArrayBuffer(f);
+});
+$("btnExportar").addEventListener("click", function(){
+  var l = estado.sel; if (!l) return;
+  var filas = [["Código","Producto","Precio General","Precio lista","Mínimo"]].concat(estado.productos.map(function(p){
+    var it = (estado.items[l.id] || {})[p.id], v = precioEn(l, p); return [p.code || "", p.name, p.base, v == null ? "" : v, it ? it.min_qty : 1]; }));
+  var ws = XLSX.utils.aoa_to_sheet(filas); ws["!cols"] = [{wch:12},{wch:40},{wch:14},{wch:14},{wch:8}];
+  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Precios"); XLSX.writeFile(wb, "lista-" + normal(l.name).replace(/\W+/g, "-") + ".xlsx");
+});
+
+/* Clientes de la lista */
+function nombreCli(c){ return (c.first_name + " " + (c.last_name || "")).trim(); }
+function pintarClientes(){
+  var l = estado.sel, cont = $("cliAsignados"); cont.innerHTML = ""; $("cliOpciones").innerHTML = ""; $("buscarCli").value = "";
+  if (!l) { cont.appendChild(el("div", "sub", "Guardá la lista para asignarle clientes.")); return; }
+  var asig = estado.clientes.filter(function(c){ return c.price_list_id === l.id; });
+  if (!asig.length) cont.appendChild(el("div", "sub", "Todavía no hay clientes con esta lista."));
+  asig.forEach(function(c){
+    var d = el("div", "cli"); d.appendChild(el("span", null, nombreCli(c) + (c.whatsapp || c.phone ? " · " + (c.whatsapp || c.phone) : "")));
+    var b = el("button", "btn sec sm", "Quitar"); b.type = "button"; b.addEventListener("click", function(){ asignar(c, null); }); d.appendChild(b); cont.appendChild(d);
+  });
+}
+$("buscarCli").addEventListener("input", function(){
+  var q = normal(this.value), cont = $("cliOpciones"), l = estado.sel; cont.innerHTML = "";
+  if (!l || q.length < 2) return;
+  estado.clientes.filter(function(c){ return c.price_list_id !== l.id && normal(nombreCli(c) + " " + (c.whatsapp || "") + " " + (c.phone || "")).indexOf(q) >= 0; }).slice(0, 8).forEach(function(c){
+    var d = el("div", "cli"), lista = estado.listas.find(function(x){ return x.id === c.price_list_id; });
+    d.appendChild(el("span", null, nombreCli(c) + " · ahora: " + (lista ? lista.name : "General")));
+    var b = el("button", "btn sm", "Asignar"); b.type = "button"; b.addEventListener("click", function(){ asignar(c, l.id); }); d.appendChild(b); cont.appendChild(d);
+  });
+});
+async function asignar(c, listId){
+  var r = await sb.from("clients").update({ price_list_id: listId }).eq("id", c.id);
+  if (r.error) return msg("msgCli", "err", "No pudimos cambiar la lista del cliente.");
+  c.price_list_id = listId; pintarClientes(); pintarListas();
+  msg("msgCli", "ok", nombreCli(c) + (listId ? " ahora compra con esta lista." : " vuelve a la General."));
+}
+
+window.addEventListener("beforeunload", function(ev){ if (Object.keys(estado.cambios).length) { ev.preventDefault(); ev.returnValue = ""; } });
+arrancar();
+})();
+</script>
+</body>
+</html>
