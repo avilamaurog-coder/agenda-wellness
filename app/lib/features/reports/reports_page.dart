@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/presentation/auth_providers.dart';
 import '../center/data/supabase_center_repository.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/common_widgets.dart';
 import 'report_definitions.dart';
 import 'report_exporter.dart';
+import 'report_widgets.dart';
 
 class ReportsPage extends ConsumerStatefulWidget {
   const ReportsPage({super.key});
@@ -59,6 +61,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
   Widget build(BuildContext context) {
     final data = ref.watch(reportProvider(_query));
     final t = Theme.of(context);
+    final user = ref.watch(sessionUserProvider);
+    final tipos = [for (final r in ReportType.values) if (!r.adminOnly || user.isAdmin) r];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reportes')),
@@ -71,7 +75,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
-                for (final r in ReportType.values)
+                for (final r in tipos)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
@@ -124,12 +128,18 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                 if (rows.isEmpty) {
                   return const EmptyState(icon: Icons.insert_chart_outlined, title: 'Sin datos en el período');
                 }
+                final totales = ReportTotals.of(_type, rows);
                 return Column(
                   children: [
                     Expanded(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (totales.isNotEmpty) ReportTotals(items: totales),
+                            if (_type == ReportType.balance) BalanceChart(rows: rows, group: _group),
+                            SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: DataTable(
                             headingTextStyle: t.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -146,6 +156,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                                 DataRow(cells: [for (final c in _type.columns) DataCell(Text(c.format(r[c.key])))]),
                             ],
                           ),
+                        ),
+                          ],
                         ),
                       ),
                     ),

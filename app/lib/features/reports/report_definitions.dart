@@ -75,15 +75,35 @@ enum ReportType {
     ReportColumn('client_name', 'Cliente'),
     ReportColumn('service_name', 'Servicio'),
     ReportColumn('reason', 'Motivo'),
-    ReportColumn('performed_by', 'Registró'),
-  ]);
+    ReportColumn('performed_by', 'Profesional'),
+  ]),
+  // Gastos del centro (facturas de Más → Gastos, migración 13). Solo el administrador.
+  expenses('Gastos', Icons.receipt_long_rounded, 'report_expenses', true, [
+    ReportColumn('period', 'Período', ColumnKind.date),
+    ReportColumn('invoices', 'Facturas', ColumnKind.int),
+    ReportColumn('total', 'Total', ColumnKind.money),
+    ReportColumn('paid', 'Pagado', ColumnKind.money),
+    ReportColumn('pending', 'Pendiente', ColumnKind.money),
+    ReportColumn('overdue', 'Vencido', ColumnKind.money),
+  ], adminOnly: true),
+  // Ingresos (cobros) vs gastos (facturas) por período. Solo el administrador.
+  balance('Ingresos vs gastos', Icons.compare_arrows_rounded, 'report_balance', true, [
+    ReportColumn('period', 'Período', ColumnKind.date),
+    ReportColumn('income', 'Ingresos', ColumnKind.money),
+    ReportColumn('expenses', 'Gastos', ColumnKind.money),
+    ReportColumn('balance', 'Resultado', ColumnKind.money),
+    ReportColumn('margin', 'Margen', ColumnKind.percent),
+  ], adminOnly: true);
 
-  const ReportType(this.label, this.icon, this.rpc, this.grouped, this.columns);
+  const ReportType(this.label, this.icon, this.rpc, this.grouped, this.columns, {this.adminOnly = false});
   final String label;
   final IconData icon;
   final String rpc;
   final bool grouped;
   final List<ReportColumn> columns;
+
+  /// Solo lo ve el administrador del centro (la base también lo controla).
+  final bool adminOnly;
 }
 
 class ReportQuery {
