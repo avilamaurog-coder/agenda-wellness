@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#141416">
+<title>WhatsApp automático · Agenda Wellness</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!--
+  GRUPO CAPYBARA · Agenda Wellness · WhatsApp automático de pedidos (fase 3, 29/11/2026)
+  Se publica junto con la app: agenda.grupocapybara.online/whatsapp.html (desde Pedidos → 💬 WhatsApp automático).
+  - El administrador del centro conecta SU número de WhatsApp Business (API oficial de Meta): identificador
+    del número + token permanente. Lo guarda la función whatsapp-conectar en agenda_whatsapp (solo servidor);
+    el token nunca vuelve al navegador.
+  - Elige qué avisos se mandan solos (confirmado, recordatorio del día anterior, en camino) y el nombre de
+    cada plantilla aprobada en Meta. Muestra los textos para crear las plantillas y permite una prueba.
+  - Plan Integral (se controla en el servidor). Migración 19 + funciones whatsapp-conectar y pedido-whatsapp.
+-->
+<style>
+  :root{--bg:#141416;--card:#1C1E22;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E;--warn:#E8C27A;--info:#8FB8DE}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  [hidden]{display:none!important}
+  header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(20,20,22,.96);z-index:5}
+  header h1{font-size:18px;margin:0;color:var(--head);font-weight:700}
+  header .sp{flex:1}
+  header .centro{color:var(--muted);font-size:13px}
+  main{max-width:760px;margin:0 auto;padding:18px 16px 60px}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+  .box h2{font-size:16px;margin:0 0 6px;color:var(--head)}
+  .sub{margin:0;color:var(--muted);font-size:13.5px}
+  label{display:block;font-size:12.5px;font-weight:600;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;background:#141416;color:var(--head);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:9px 11px;font:inherit;font-size:14.5px}
+  input:focus,select:focus{outline:none;border-color:var(--gold)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:11px;padding:10px 15px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;background:var(--gold);color:#141416;white-space:nowrap;text-decoration:none}
+  .btn:hover{background:var(--gold2)}
+  .btn.sec{background:transparent;color:var(--head);border:1px solid rgba(255,255,255,.18)}
+  .btn.sec:hover{border-color:var(--gold)}
+  .btn.sm{padding:7px 11px;font-size:13px}
+  .btn.peligro{color:var(--err)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .msg{margin-top:10px;font-size:13.5px;color:var(--muted);white-space:pre-line}
+  .msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+  .estado{display:flex;align-items:center;gap:10px;font-weight:600;color:var(--head)}
+  .punto{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}
+  .punto.on{background:var(--ok)}
+  .aviso{background:rgba(232,194,122,.1);border:1px solid rgba(232,194,122,.35);border-radius:12px;padding:12px;color:var(--warn);font-size:14px}
+  .fila{display:grid;grid-template-columns:auto 1fr 1fr;gap:8px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .fila:last-child{border-bottom:0}
+  .fila input[type=checkbox]{width:18px;height:18px;accent-color:var(--gold)}
+  .fila .q{color:var(--head);font-weight:600;font-size:14px}
+  .fila .q small{display:block;color:var(--muted);font-weight:400;font-size:12.5px}
+  .tpl{background:#141416;border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+  .tpl b{color:var(--gold2);font-family:ui-monospace,Consolas,monospace}
+  .tpl .txt{margin:6px 0;color:var(--head);font-size:14px}
+  .tpl .ej{color:var(--muted);font-size:12.5px}
+  details{margin-top:10px}
+  summary{cursor:pointer;color:var(--gold2);font-weight:600}
+  ol{padding-left:20px;margin:8px 0}
+  li{margin:4px 0}
+  @media (max-width:560px){ .fila{grid-template-columns:auto 1fr} .fila .tplnom{grid-column:2} }
+</style>
+</head>
+<body>
+<header>
+  <a class="btn sec sm" href="/pedidos.html">← Pedidos</a>
+  <h1>💬 WhatsApp automático</h1>
+  <span class="sp"></span>
+  <span class="centro" id="nombreCentro"></span>
+</header>
+
+<main>
+<div id="login" class="box" hidden>
+  <h2>Entrá con tu cuenta de la agenda</h2>
+  <form id="formLogin">
+    <label for="lgEmail">Correo</label>
+    <input id="lgEmail" type="email" autocomplete="username" required>
+    <label for="lgPass">Contraseña</label>
+    <input id="lgPass" type="password" autocomplete="current-password" required>
+    <div class="acciones"><button class="btn" type="submit">Entrar</button></div>
+    <div class="msg" id="lgMsg"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div class="box">
+    <h2>Avisos de pedidos que salen solos</h2>
+    <p class="sub">Cuando confirmás un pedido, el día anterior a la entrega y cuando sale, el cliente recibe el aviso por WhatsApp sin que nadie toque nada. Sale desde el número de WhatsApp Business de tu centro, y Meta te cobra cada mensaje según su tarifa. Si no lo conectás, seguís usando el botón «Avisar por WhatsApp» del pedido, como hasta ahora.</p>
+    <div class="aviso" id="noIntegral" hidden style="margin-top:12px">El aviso automático por WhatsApp es del <b>Plan Integral</b>. Con tu plan seguí usando el botón «Avisar por WhatsApp» de cada pedido.</div>
+  </div>
+
+  <!-- Estado / conexión -->
+  <div class="box" id="zonaEstado">
+    <div class="estado"><span class="punto" id="punto"></span><span id="txtEstado">Cargando…</span></div>
+    <p class="sub" id="txtNumero" style="margin-top:4px"></p>
+
+    <form id="formConectar" hidden>
+      <label for="cId">Identificador del número de teléfono</label>
+      <input id="cId" inputmode="numeric" autocomplete="off" placeholder="Ej: 123456789012345">
+      <label for="cToken">Token de acceso permanente</label>
+      <input id="cToken" type="password" autocomplete="off" placeholder="Empieza con EAA…">
+      <p class="sub" style="margin-top:6px">El token queda guardado solo en el servidor; nadie lo puede volver a ver desde la app.</p>
+      <div class="acciones"><button class="btn" type="submit" id="btnConectar">Conectar</button></div>
+      <details>
+        <summary>¿Dónde saco estos datos?</summary>
+        <ol>
+          <li>Entrá a <b>developers.facebook.com</b> con la cuenta de Facebook del negocio y creá una app de tipo <b>Empresa</b>. Agregale el producto <b>WhatsApp</b>.</li>
+          <li>En <b>WhatsApp → Configuración de la API</b>, agregá el número del centro y verificalo con el código que llega por SMS o llamada. Ese número no puede estar usándose al mismo tiempo en la app de WhatsApp del celular.</li>
+          <li>Ahí mismo copiá el <b>Identificador del número de teléfono</b>.</li>
+          <li>En <b>business.facebook.com → Configuración del negocio → Usuarios del sistema</b>, creá un usuario del sistema (administrador), asignale la app y la cuenta de WhatsApp, y generá un token <b>sin vencimiento</b> con los permisos <i>whatsapp_business_messaging</i> y <i>whatsapp_business_management</i>.</li>
+          <li>Cargá un medio de pago en la cuenta de WhatsApp (Meta cobra los mensajes de plantilla).</li>
+          <li>Creá las tres plantillas de abajo (categoría <b>Utilidad</b>, idioma <b>Español (ARG)</b>) y esperá a que Meta las apruebe.</li>
+        </ol>
+      </details>
+    </form>
+
+    <div id="zonaConectado" hidden>
+      <div class="acciones">
+        <button class="btn sec sm peligro" type="button" id="btnDesconectar">Desconectar</button>
+        <button class="btn sec sm" type="button" id="btnCambiar">Cambiar número o token</button>
+      </div>
+    </div>
+    <div class="msg" id="cMsg"></div>
+  </div>
+
+  <!-- Opciones -->
+  <div class="box" id="zonaOpciones" hidden>
+    <h2>Qué avisos se mandan</h2>
+    <p class="sub">Escribí el nombre exacto con que quedó aprobada cada plantilla en Meta.</p>
+    <div id="filas"></div>
+    <label for="oIdioma">Idioma de las plantillas (como en Meta)</label>
+    <input id="oIdioma" placeholder="es_AR" style="max-width:160px">
+    <div class="acciones"><button class="btn" type="button" id="btnOpciones">Guardar</button></div>
+    <div class="msg" id="oMsg"></div>
+  </div>
+
+  <!-- Prueba -->
+  <div class="box" id="zonaPrueba" hidden>
+    <h2>Mandar un mensaje de prueba</h2>
+    <p class="sub">Manda la plantilla <b>hello_world</b> que Meta trae en todas las cuentas (en inglés). Si estás con el número de prueba de Meta, el destino tiene que estar agregado como destinatario de prueba.</p>
+    <label for="pTel">Número de WhatsApp</label>
+    <input id="pTel" type="tel" placeholder="Ej: 376 462 0122" style="max-width:260px">
+    <div class="acciones"><button class="btn sec" type="button" id="btnProbar">Mandar prueba</button></div>
+    <div class="msg" id="pMsg"></div>
+  </div>
+
+  <!-- Plantillas -->
+  <div class="box">
+    <h2>Plantillas para crear en Meta</h2>
+    <p class="sub">En <b>WhatsApp Manager → Plantillas de mensajes → Crear plantilla</b>: categoría <b>Utilidad</b>, idioma <b>Español (ARG)</b>, el nombre y el cuerpo de abajo tal cual. Meta pide un ejemplo de cada variable: usá los de cada plantilla.</p>
+    <div id="plantillas"></div>
+  </div>
+</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+"use strict";
+var SB_URL = "https://qmjrndimibjoxrigvmgt.supabase.co";
+var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFtanJuZGltaWJqb3hyaWd2bWd0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyODY1MTQsImV4cCI6MjExMDg2MjUxNH0.HNS36EbHA7FO84XTXsr6JN9CElkwoep8CbBd8wDm84c";
+var CLAVE_SESION = "sb-qmjrndimibjoxrigvmgt-auth-token";
+
+// Textos de las plantillas (las variables {{n}} las completa la función pedido-whatsapp, en este orden).
+var PLANTILLAS = [
+  { clave: "confirmado", nombre: "pedido_confirmado", titulo: "Pedido confirmado", cuando: "Al confirmar el pedido",
+    texto: "¡Hola {{1}}! Tu pedido {{2}} en {{3}} está confirmado: {{4}}. Total: {{5}}. {{6}}. ¡Gracias por tu compra!",
+    ejemplo: ["Lucía", "P-0012", "Estética Lilian", "2 × Crema facial, 1 × Sérum", "$ 37.500", "Te lo llevamos el 30/11 (9 a 13 h) a Av. Siempre Viva 742"] },
+  { clave: "recordatorio", nombre: "pedido_recordatorio", titulo: "Recordatorio", cuando: "El día anterior a la entrega, a las 9",
+    texto: "¡Hola {{1}}! Te recordamos tu pedido {{2}} de {{3}}: {{4}}. Cualquier cambio, respondé este mensaje.",
+    ejemplo: ["Lucía", "P-0012", "Estética Lilian", "te lo llevamos mañana, 9 a 13 h a Av. Siempre Viva 742. Total a abonar: $ 37.500"] },
+  { clave: "en_camino", nombre: "pedido_en_camino", titulo: "En camino", cuando: "Al marcar «Salió (en camino)»",
+    texto: "¡Hola {{1}}! Tu pedido {{2}} de {{3}} ya salió. {{4}}. ¡Gracias!",
+    ejemplo: ["Lucía", "P-0012", "Estética Lilian", "Llega en la franja 9 a 13 h"] }
+];
+
+function $(id){ return document.getElementById(id); }
+function el(tag, cls, txt){ var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function msg(id, tipo, t){ $(id).className = "msg " + (tipo||""); $(id).textContent = t || ""; }
+
+(function prepararSesion(){
+  try {
+    var crudo = localStorage.getItem(CLAVE_SESION); if (!crudo) return;
+    var s = JSON.parse(crudo); if (typeof s === "string") s = JSON.parse(s);
+    if (s && s.currentSession) s = s.currentSession;
+    if (!s || !s.access_token) return;
+    if (!s.expires_at) { var pl = JSON.parse(atob(s.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))); s.expires_at = pl.exp; }
+    localStorage.setItem(CLAVE_SESION, JSON.stringify(s));
+  } catch (e) {}
+})();
+var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: CLAVE_SESION, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+var cfg = null;
+
+async function llamar(body){
+  var r = await sb.functions.invoke("whatsapp-conectar", { body: body });
+  if (r.error) {
+    var t = "No se pudo completar. Probá de nuevo en un momento.";
+    try { var j = await r.error.context.json(); if (j && j.error) t = j.error; } catch (e) {}
+    throw new Error(t);
+  }
+  return r.data;
+}
+
+async function arrancar(){
+  var r = await sb.auth.getSession();
+  if (!r.data || !r.data.session) { $("login").hidden = false; return; }
+  try { await cargar(); }
+  catch (e) { console.error(e); $("login").hidden = false; $("app").hidden = true; msg("lgMsg", "err", e.message || "No pudimos abrir tu centro. Entrá de nuevo."); }
+}
+$("formLogin").addEventListener("submit", async function(ev){
+  ev.preventDefault(); msg("lgMsg", "", "Entrando…");
+  var r = await sb.auth.signInWithPassword({ email: $("lgEmail").value.trim(), password: $("lgPass").value });
+  if (r.error) return msg("lgMsg", "err", "Correo o contraseña incorrectos.");
+  $("lgPass").value = "";
+  try { await cargar(); $("login").hidden = true; }
+  catch (e) { console.error(e); msg("lgMsg", "err", e.message || "No pudimos abrir tu centro."); }
+});
+
+async function cargar(){
+  var rc = await sb.rpc("current_center_id"), rr = await sb.rpc("agenda_rol");
+  if (rc.error || !rc.data) throw new Error("Tu cuenta todavía no tiene un centro activo en la agenda.");
+  if (rr.data !== "admin") throw new Error("Solo el administrador del centro puede configurar WhatsApp.");
+  var c = await sb.from("centers").select("name").eq("id", rc.data).maybeSingle();
+  $("nombreCentro").textContent = (c.data && c.data.name) || "";
+  pintarPlantillas();
+  $("app").hidden = false;
+  await refrescar();
+}
+
+async function refrescar(){
+  cfg = await llamar({ accion: "estado" });
+  $("noIntegral").hidden = !!cfg.integral;
+  $("punto").className = "punto" + (cfg.conectado ? " on" : "");
+  $("txtEstado").textContent = cfg.conectado ? "Conectado" : "Sin conectar";
+  $("txtNumero").textContent = cfg.conectado ? ((cfg.verified_name ? cfg.verified_name + " · " : "") + (cfg.display_phone || "")) : "Los avisos se mandan a mano desde cada pedido.";
+  $("formConectar").hidden = cfg.conectado || !cfg.integral;
+  $("zonaConectado").hidden = !cfg.conectado;
+  $("btnCambiar").hidden = !cfg.integral;
+  $("zonaOpciones").hidden = !cfg.conectado || !cfg.integral;
+  $("zonaPrueba").hidden = !cfg.conectado || !cfg.integral;
+  if (cfg.conectado) pintarOpciones();
+}
+
+$("formConectar").addEventListener("submit", async function(ev){
+  ev.preventDefault();
+  var b = $("btnConectar"); b.disabled = true; msg("cMsg", "", "Verificando con Meta…");
+  try {
+    var r = await llamar({ accion: "conectar", phone_number_id: $("cId").value.trim(), token: $("cToken").value.trim() });
+    $("cToken").value = "";
+    await refrescar();
+    msg("cMsg", "ok", "¡Listo! Quedó conectado " + (r.display_phone || "el número") + ". Revisá abajo los avisos y mandá una prueba.");
+  } catch (e) { msg("cMsg", "err", e.message); }
+  b.disabled = false;
+});
+$("btnCambiar").addEventListener("click", function(){ $("formConectar").hidden = false; $("cId").value = cfg.phone_number_id || ""; $("cToken").focus(); msg("cMsg", "", ""); });
+$("btnDesconectar").addEventListener("click", async function(){
+  if (!confirm("¿Desconectar el WhatsApp del centro? Los avisos se vuelven a mandar a mano desde cada pedido.")) return;
+  try { await llamar({ accion: "desconectar" }); await refrescar(); msg("cMsg", "ok", "Se desconectó. Los avisos vuelven a ser manuales."); }
+  catch (e) { msg("cMsg", "err", e.message); }
+});
+
+function pintarOpciones(){
+  var cont = $("filas"); cont.innerHTML = "";
+  PLANTILLAS.forEach(function(p){
+    var f = el("div", "fila"), ch = el("input"); ch.type = "checkbox"; ch.id = "av_" + p.clave; ch.checked = !!cfg["avisar_" + p.clave];
+    var q = el("label", "q", p.titulo); q.htmlFor = ch.id; q.style.margin = "0"; q.appendChild(el("small", null, p.cuando));
+    var t = el("input", "tplnom"); t.id = "tpl_" + p.clave; t.value = cfg["tpl_" + p.clave] || p.nombre; t.setAttribute("aria-label", "Nombre de la plantilla " + p.titulo);
+    f.appendChild(ch); f.appendChild(q); f.appendChild(t); cont.appendChild(f);
+  });
+  $("oIdioma").value = cfg.idioma || "es_AR";
+}
+$("btnOpciones").addEventListener("click", async function(){
+  var b = { accion: "opciones", idioma: $("oIdioma").value.trim() };
+  PLANTILLAS.forEach(function(p){ b["avisar_" + p.clave] = $("av_" + p.clave).checked; b["tpl_" + p.clave] = $("tpl_" + p.clave).value.trim(); });
+  msg("oMsg", "", "Guardando…");
+  try { await llamar(b); await refrescar(); msg("oMsg", "ok", "Guardado."); }
+  catch (e) { msg("oMsg", "err", e.message); }
+});
+
+$("btnProbar").addEventListener("click", async function(){
+  var t = $("pTel").value.trim(); if (!t) return msg("pMsg", "err", "Escribí el número.");
+  msg("pMsg", "", "Mandando…");
+  try { await llamar({ accion: "probar", telefono: t }); msg("pMsg", "ok", "Meta aceptó el mensaje. Fijate en ese WhatsApp: tiene que llegar «Hello World»."); }
+  catch (e) { msg("pMsg", "err", e.message); }
+});
+
+function pintarPlantillas(){
+  var cont = $("plantillas"); cont.innerHTML = "";
+  PLANTILLAS.forEach(function(p){
+    var d = el("div", "tpl"), h = el("div");
+    h.appendChild(el("b", null, p.nombre)); h.appendChild(document.createTextNode(" · " + p.titulo + " · " + p.cuando));
+    d.appendChild(h); d.appendChild(el("div", "txt", p.texto));
+    d.appendChild(el("div", "ej", "Ejemplos: " + p.ejemplo.map(function(v, i){ return "{{" + (i + 1) + "}} = " + v; }).join(" · ")));
+    var bc = el("button", "btn sec sm", "Copiar texto"); bc.type = "button"; bc.style.marginTop = "8px";
+    bc.addEventListener("click", function(){ navigator.clipboard.writeText(p.texto).then(function(){ bc.textContent = "✓ Copiado"; setTimeout(function(){ bc.textContent = "Copiar texto"; }, 1500); }); });
+    d.appendChild(bc); cont.appendChild(d);
+  });
+}
+
+arrancar();
+})();
+</script>
+</body>
+</html>

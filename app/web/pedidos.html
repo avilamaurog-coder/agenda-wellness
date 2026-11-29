@@ -19,6 +19,11 @@
   - Aviso por WhatsApp con el mensaje armado (fase 1: se abre WhatsApp y se toca enviar).
   - Ticket para impresora térmica de 80 mm y remito sin precios (impresión del navegador).
   - Administración y recepción cargan y editan; el resto del equipo solo mira. Migración 15.
+  Fase 3 (29/11/2026, migraciones 18 y 19):
+  - Stock: avisa si el pedido supera el stock cargado; se descuenta solo al marcar Entregado (en la base).
+  - Cobrado: el pedido cobrado entra como pago en Reportes → Ventas e Ingresos vs gastos (en la base).
+  - WhatsApp automático (Plan Integral, número propio del centro): se configura en whatsapp.html; los
+    avisos automáticos aparecen en el historial del pedido. El botón manual sigue igual.
 -->
 <style>
   :root{--bg:#141416;--card:#1C1E22;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E;--warn:#E8C27A;--info:#8FB8DE}
@@ -48,6 +53,8 @@
   .acciones{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
   .msg{font-size:14px;margin-top:10px;min-height:1.2em;white-space:pre-line}
   .msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+  .stk{font-size:12px;color:var(--muted)}.stk.falta{color:var(--warn);font-weight:600}
+  .ev-err{color:var(--err)}
   .barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .barra input[type=search]{flex:1;min-width:160px}
   .barra select{width:auto}
@@ -158,6 +165,7 @@
         <label><input type="radio" name="vista" value="envios"> 🚚 Envíos</label>
       </div>
       <a class="btn sec sm" href="/precios.html" id="lnkPrecios" hidden>🏷 Listas de precios</a>
+      <a class="btn sec sm" href="/whatsapp.html" id="lnkWa" hidden>💬 WhatsApp automático</a>
       <input type="search" id="buscar" placeholder="Buscar por número, cliente o teléfono…">
       <select id="fEstado" aria-label="Estado">
         <option value="activos">Abiertos</option>
@@ -341,7 +349,7 @@ async function cargar(){
   estado.rol = rr.data; estado.edita = rr.data === "admin" || rr.data === "receptionist";
   var r = await Promise.all([
     sb.from("centers").select("id,name,address,phone,whatsapp_contact,logo_url").eq("id", rc.data).maybeSingle(),
-    sb.from("products").select("id,code,name,price,promo_price,is_active").eq("is_active", true).order("name").limit(5000),
+    sb.from("products").select("id,code,name,price,promo_price,is_active,stock").eq("is_active", true).order("name").limit(5000),
     sb.from("services").select("id,name,price,promo_price,promo_valid_until").eq("is_active", true).is("deleted_at", null).order("name"),
     sb.from("combos").select("id,name,price").eq("is_active", true).order("name"),
     sb.from("price_lists").select("id,name,adjust_pct,round_to,hide_missing").order("name"),
@@ -351,11 +359,13 @@ async function cargar(){
   estado.listas = r[4].error ? [] : (r[4].data || []); estado.preciosLista = {};
   (r[5].data || []).forEach(function(i){ (estado.preciosLista[i.list_id] = estado.preciosLista[i.list_id] || {})[i.product_id] = Number(i.price); });
   estado.listas.forEach(function(l){ var o = el("option", null, l.name); o.value = l.id; $("eLista").appendChild(o); });
-  $("lnkPrecios").hidden = estado.rol !== "admin";
+  $("lnkPrecios").hidden = estado.rol !== "admin"; $("lnkWa").hidden = estado.rol !== "admin";
+  if (estado.rol === "admin") sb.functions.invoke("whatsapp-conectar", { body: { accion: "estado" } })
+    .then(function(w){ estado.waAuto = !!(w.data && w.data.conectado && w.data.integral); }).catch(function(){});
   estado.centro = r[0].data || { id: rc.data, name: "" };
   $("nombreCentro").textContent = estado.centro.name || "";
   var hoy = hoyISO(), it = [];
-  (r[1].data || []).forEach(function(p){ it.push({ item_type: "producto", ref_id: p.id, code: p.code, name: p.name, price: Number(p.promo_price) > 0 ? Number(p.promo_price) : Number(p.price) || 0 }); });
+  (r[1].data || []).forEach(function(p){ it.push({ item_type: "producto", ref_id: p.id, code: p.code, name: p.name, price: Number(p.promo_price) > 0 ? Number(p.promo_price) : Number(p.price) || 0, stock: p.stock == null ? null : Number(p.stock) }); });
   (r[2].data || []).forEach(function(s){ var pr = Number(s.promo_price) > 0 && (!s.promo_valid_until || s.promo_valid_until >= hoy) ? Number(s.promo_price) : Number(s.price) || 0; it.push({ item_type: "servicio", ref_id: s.id, code: null, name: s.name, price: pr }); });
   (r[3].data || []).forEach(function(c){ it.push({ item_type: "combo", ref_id: c.id, code: null, name: c.name, price: Number(c.price) || 0 }); });
   estado.items = it;
@@ -559,7 +569,7 @@ $("eBuscarProd").addEventListener("input", function(){
   if (!opcionesActuales.length) { cont.appendChild(el("div", "opcion", "Sin resultados. Usá «Renglón libre» para cargarlo a mano.")); cont.hidden = false; return; }
   opcionesActuales.forEach(function(x, i){
     var o = el("div", "opcion" + (i === 0 ? " on" : "")), a = el("span");
-    a.appendChild(document.createTextNode(x.name + " ")); a.appendChild(el("small", null, (x.code ? x.code + " · " : "") + x.item_type));
+    a.appendChild(document.createTextNode(x.name + " ")); a.appendChild(el("small", null, (x.code ? x.code + " · " : "") + x.item_type + (x.stock != null ? " · stock " + x.stock : "")));
     var pv = precioItem(x); o.appendChild(a); o.appendChild(el("span", null, pv == null ? "sin precio" : plata(pv)));
     o.addEventListener("mousedown", function(ev){ ev.preventDefault(); agregar(x); });
     cont.appendChild(o);
@@ -600,10 +610,14 @@ function pintarRenglones(){
     var tr = el("tr"), tdn = el("td");
     if (r.item_type === "otro" && ed) { var inN = el("input"); inN.value = r.name; inN.placeholder = "Detalle"; inN.addEventListener("input", function(){ r.name = inN.value; }); tdn.appendChild(inN); }
     else { tdn.appendChild(document.createTextNode(r.name)); if (r.code) tdn.appendChild(el("div", "sub", r.code)); }
+    var stk = stockDe(r), ls = null;
+    if (stk != null && ed) { ls = el("div", "stk"); tdn.appendChild(ls); }
+    function pintarStock(){ if (!ls) return; var f = (Number(r.qty) || 0) > stk; ls.className = "stk" + (f ? " falta" : ""); ls.textContent = f ? "⚠ Stock: " + stk + " (no alcanza)" : "Stock: " + stk; }
+    pintarStock();
     tr.appendChild(tdn);
     [["qty","n",1],["unit_price","p",1],["discount","d",1]].forEach(function(c){
       var td = el("td"), inp = el("input", c[1]); inp.type = "number"; inp.min = "0"; inp.step = c[0] === "qty" ? "1" : "0.01"; inp.value = r[c[0]]; inp.disabled = !ed;
-      inp.addEventListener("input", function(){ r[c[0]] = Number(inp.value) || 0; tr.querySelector(".st").textContent = plata(subRen(r)); totales(); });
+      inp.addEventListener("input", function(){ r[c[0]] = Number(inp.value) || 0; tr.querySelector(".st").textContent = plata(subRen(r)); totales(); if (c[0] === "qty") pintarStock(); });
       td.appendChild(inp); tr.appendChild(td);
     });
     tr.appendChild(el("td", "st", plata(subRen(r))));
@@ -612,6 +626,25 @@ function pintarRenglones(){
     tr.appendChild(tq); tb.appendChild(tr);
   });
   totales();
+}
+/* Stock (fase 3): solo avisa; se descuenta en la base al marcar Entregado. */
+function stockDe(r){
+  if (r.item_type !== "producto" || !r.ref_id) return null;
+  var x = estado.items.find(function(i){ return i.item_type === "producto" && i.ref_id === r.ref_id; });
+  return x && x.stock != null ? x.stock : null;
+}
+function faltantes(){
+  var tot = {};
+  (estado.ed.items || []).forEach(function(r){
+    if (stockDe(r) == null) return;
+    tot[r.ref_id] = tot[r.ref_id] || { r: r, q: 0 }; tot[r.ref_id].q += Number(r.qty) || 0;
+  });
+  return Object.keys(tot).filter(function(k){ return tot[k].q > stockDe(tot[k].r); })
+    .map(function(k){ return tot[k].r.name + " (pedís " + tot[k].q + ", hay " + stockDe(tot[k].r) + ")"; });
+}
+function okStock(){
+  var f = faltantes(); if (!f.length) return true;
+  return confirm("El pedido supera el stock cargado:\n• " + f.join("\n• ") + "\n\n¿Confirmarlo igual? (el stock se descuenta al entregar y no queda negativo)");
 }
 /* Totales tal como están en pantalla (el servidor los vuelve a calcular al guardar). */
 function calc(){
@@ -648,6 +681,7 @@ function validar(d){
 async function guardar(confirmar){
   var d = datos(), err = validar(d);
   if (err) return msg("edMsg", "err", err);
+  if (confirmar && !okStock()) return;
   if (!d.id && confirmar) d.status = "confirmado";
   msg("edMsg", "", "Guardando…");
   var r = await sb.rpc("agenda_pedido_guardar", { p: d });
@@ -660,7 +694,7 @@ async function guardar(confirmar){
   await cargarPedidos();
   var p = estado.pedidos.find(function(x){ return x.id === o.id; }) || o;
   await abrir(p);
-  msg("edMsg", "ok", "Pedido " + num(p) + " guardado" + (p.status === "confirmado" ? " y confirmado. Avisale al cliente por WhatsApp." : "."));
+  msg("edMsg", "ok", "Pedido " + num(p) + " guardado" + (p.status === "confirmado" ? " y confirmado." + (estado.waAuto ? " El aviso por WhatsApp sale solo (miralo en el historial)." : " Avisale al cliente por WhatsApp.") : "."));
 }
 $("btnGuardar").addEventListener("click", function(){ guardar(false); });
 $("btnGuardarConf").addEventListener("click", function(){ guardar(true); });
@@ -686,21 +720,35 @@ async function cambiarEstado(a){
   var e = estado.ed;
   if (a === "cancelado" && !confirm("¿Cancelar el pedido " + num(e) + "? Ya no se va a poder editar.")) return;
   if (a === "confirmado" && editable()) { return guardar(true); }   // guarda los cambios hechos y confirma
+  if (a === "confirmado" && !okStock()) return;
+  if (a === "entregado" && !confirm("¿Marcar el pedido " + num(e) + " como entregado? Se descuenta el stock de los productos y ya no se va a poder editar.")) return;
   var r = await sb.rpc("agenda_pedido_estado", { p_id: e.id, p_estado: a });
   if (r.error) return msg("edMsg", "err", r.error.message || "No pudimos cambiar el estado.");
   await cargarPedidos(); await abrir(estado.pedidos.find(function(x){ return x.id === e.id; }) || r.data);
-  msg("edMsg", "ok", "Pedido " + ESTADOS[a].toLowerCase() + ".");
+  msg("edMsg", "ok", "Pedido " + ESTADOS[a].toLowerCase() + "." + (a === "entregado" ? " Stock actualizado." : a === "en_camino" && estado.waAuto ? " El aviso de que salió va solo por WhatsApp." : ""));
+  if (a === "entregado") recargarProductos();
 }
 $("btnDuplicar").addEventListener("click", function(){ var e = estado.ed; abrir(Object.assign({}, e, { items: e.items }), true); });
 
 /* Historial */
-var EVENTOS = { creado:"Creado", editado:"Editado", estado:"Estado", whatsapp:"Aviso por WhatsApp", impreso:"Impreso" };
+var EVENTOS = { creado:"Creado", editado:"Editado", estado:"Estado", whatsapp:"Aviso por WhatsApp", impreso:"Impreso", stock:"Stock descontado" };
+async function recargarProductos(){
+  var r = await sb.from("products").select("id,stock").eq("is_active", true).limit(5000); if (r.error) return;
+  var m = {}; (r.data || []).forEach(function(p){ m[p.id] = p.stock; });
+  estado.items.forEach(function(i){ if (i.item_type === "producto" && i.ref_id in m) i.stock = m[i.ref_id] == null ? null : Number(m[i.ref_id]); });
+}
 function pintarEventos(){
   var ev = estado.ed.eventos || [], cont = $("eventos"); cont.innerHTML = ""; $("zonaHist").hidden = !ev.length;
   ev.forEach(function(x){
     var d = new Date(x.created_at), t = d.toLocaleDateString("es-AR") + " " + d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
-    var extra = x.event === "estado" && x.detail ? ": " + (ESTADOS[x.detail.a] || x.detail.a) : x.detail && x.detail.tipo ? ": " + x.detail.tipo : x.detail && x.detail.origen === "catalogo" ? " desde el catálogo" : "";
-    cont.appendChild(el("div", null, t + " · " + (EVENTOS[x.event] || x.event) + extra));
+    var dt = x.detail || {};
+    var extra = x.event === "estado" && x.detail ? ": " + (ESTADOS[dt.a] || dt.a)
+      : x.event === "stock" ? ": " + (dt.descontado || []).map(function(s){ return s.cant + " × " + s.producto + " (quedan " + s.quedan + ")"; }).join(", ")
+          + ((dt.faltantes || []).length ? " · faltaron " + dt.faltantes.map(function(s){ return s.faltaron + " de " + s.producto; }).join(", ") : "")
+      : dt.tipo ? ": " + dt.tipo : dt.origen === "catalogo" ? " desde el catálogo" : "";
+    var fallo = x.event === "whatsapp" && dt.auto && !dt.ok;
+    if (x.event === "whatsapp" && dt.auto) extra += dt.ok ? " ✓ enviado" : " — no se pudo: " + (dt.error || "error");
+    cont.appendChild(el("div", fallo ? "ev-err" : null, t + " · " + (EVENTOS[x.event] || x.event) + extra));
   });
 }
 async function registrar(evento, detalle){
