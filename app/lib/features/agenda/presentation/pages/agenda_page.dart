@@ -8,6 +8,7 @@ import '../../../auth/domain/entities/app_user.dart';
 import '../../../auth/presentation/auth_providers.dart';
 import '../../domain/entities/appointment.dart';
 import '../agenda_providers.dart';
+import '../widgets/deliveries.dart';
 import '../widgets/timeline_grid.dart';
 import 'appointment_detail_sheet.dart';
 import 'appointment_form_sheet.dart';
@@ -211,7 +212,15 @@ class _AgendaBody extends ConsumerWidget {
                         appointments: list.where((a) => a.therapistId == t.id).toList(),
                       ),
                   ];
-            return TimelineGrid(columns: columns, onTapAppointment: onTap, onMove: canMove, onTapEmpty: onTapEmpty);
+            // Envíos y retiros de pedidos del día, arriba de los turnos (solo administración y recepción).
+            return Column(
+              children: [
+                const DeliveriesBar(),
+                Expanded(
+                  child: TimelineGrid(columns: columns, onTapAppointment: onTap, onMove: canMove, onTapEmpty: onTapEmpty),
+                ),
+              ],
+            );
 
           case AgendaView.week:
             final start = filter.date.startOfWeek;
@@ -228,13 +237,20 @@ class _AgendaBody extends ConsumerWidget {
                   );
                 }(),
             ];
-            return TimelineGrid(
-              columns: columns,
-              minColumnWidth: 120,
-              pixelsPerMinute: 1.1,
-              onTapAppointment: onTap,
-              onMove: canMove,
-              onTapEmpty: onTapEmpty,
+            return Column(
+              children: [
+                const DeliveriesBar(showDay: true),
+                Expanded(
+                  child: TimelineGrid(
+                    columns: columns,
+                    minColumnWidth: 120,
+                    pixelsPerMinute: 1.1,
+                    onTapAppointment: onTap,
+                    onMove: canMove,
+                    onTapEmpty: onTapEmpty,
+                  ),
+                ),
+              ],
             );
 
           case AgendaView.month:
@@ -258,6 +274,14 @@ class _MonthView extends ConsumerWidget {
       byDay.putIfAbsent(a.startsAt.dateOnly, () => []).add(a);
     }
     final selectedList = byDay[filter.date.dateOnly] ?? const [];
+    // Envíos y retiros de pedidos (marca de camión en el calendario y al principio de la lista del día).
+    final deliveries = ref.watch(deliveriesProvider).valueOrNull ?? const <Delivery>[];
+    final deliveriesByDay = <DateTime, List<Delivery>>{};
+    for (final d in deliveries) {
+      deliveriesByDay.putIfAbsent(d.date.dateOnly, () => []).add(d);
+    }
+    final selectedDeliveries = deliveriesByDay[filter.date.dateOnly] ?? const <Delivery>[];
+    final dayCount = selectedDeliveries.length + selectedList.length;
 
     return Column(
       children: [
@@ -281,12 +305,18 @@ class _MonthView extends ConsumerWidget {
           ),
           calendarBuilders: CalendarBuilders(
             markerBuilder: (context, day, events) {
-              if (events.isEmpty) return null;
+              final hasDeliveries = deliveriesByDay[day.dateOnly]?.isNotEmpty == true;
+              if (events.isEmpty && !hasDeliveries) return null;
               return Positioned(
                 bottom: 4,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (hasDeliveries)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 2),
+                        child: Icon(Icons.local_shipping, size: 10, color: deliveryColor),
+                      ),
                     for (final e in events.take(4))
                       Container(
                         width: 6,
@@ -316,14 +346,15 @@ class _MonthView extends ConsumerWidget {
           ),
         ),
         Expanded(
-          child: selectedList.isEmpty
+          child: dayCount == 0
               ? const EmptyState(icon: Icons.event_available_outlined, title: 'Sin turnos este día')
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-                  itemCount: selectedList.length,
+                  itemCount: dayCount,
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, i) {
-                    final a = selectedList[i];
+                    if (i < selectedDeliveries.length) return DeliveryTile(d: selectedDeliveries[i]);
+                    final a = selectedList[i - selectedDeliveries.length];
                     return ListTile(
                       tileColor: t.colorScheme.surfaceContainerLow,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
