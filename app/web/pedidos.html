@@ -19,6 +19,9 @@
   - Aviso por WhatsApp con el mensaje armado (fase 1: se abre WhatsApp y se toca enviar).
   - Ticket para impresora térmica de 80 mm y remito sin precios (impresión del navegador).
   - Administración y recepción cargan y editan; el resto del equipo solo mira. Migración 15.
+  Impresión directa (29/11/2026): "🖨 Imprimir directo" explica cómo crear un acceso directo que abre
+  Pedidos en Edge/Chrome con --kiosk-printing: ticket, remito y hoja de reparto salen sin la ventana de
+  impresión, por la impresora predeterminada de Windows. No cambia la base ni la app.
   Link personal de catálogo (29/11/2026, migración 20): con el cliente vinculado, "🔗 Link de catálogo"
   lo manda por WhatsApp o lo copia (/catalogo?c=<centro>&k=<código>; el pedido llega vinculado a su ficha).
   Fase 3 (29/11/2026, migraciones 18 y 19):
@@ -80,6 +83,11 @@
 
   /* Editor */
   .fondo{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:10;display:flex;justify-content:center;align-items:flex-start;overflow-y:auto;padding:16px}
+  .imp ol{margin:8px 0 0;padding-left:20px}.imp li{margin:0 0 12px}
+  .imp code{display:block;margin:6px 0;padding:8px 10px;border-radius:8px;background:#141416;border:1px solid var(--line);font:12px/1.45 ui-monospace,Consolas,monospace;word-break:break-all;color:var(--txt)}
+  .imp .nav{display:flex;gap:16px;flex-wrap:wrap;margin:6px 0}
+  .imp .nav label{display:flex;flex-direction:row;align-items:center;gap:6px;margin:0;font-weight:600;color:var(--txt)}
+  .imp .nav input{width:auto;margin:0}
   .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;width:min(820px,100%);padding:18px;margin-bottom:40px}
   .panel .tit{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .panel .tit h2{margin:0;font-size:19px;color:var(--head);flex:1}
@@ -169,6 +177,7 @@
       </div>
       <a class="btn sec sm" href="/precios.html" id="lnkPrecios" hidden>🏷 Listas de precios</a>
       <a class="btn sec sm" href="/whatsapp.html" id="lnkWa" hidden>💬 WhatsApp automático</a>
+      <button class="btn sec sm" type="button" id="btnImpDirecta" hidden>🖨 Imprimir directo</button>
       <input type="search" id="buscar" placeholder="Buscar por número, cliente o teléfono…">
       <select id="fEstado" aria-label="Estado">
         <option value="activos">Abiertos</option>
@@ -191,6 +200,28 @@
     <div class="lista" id="lista"><div class="vacio">Cargando…</div></div>
     <div id="envios" hidden></div>
     <div class="msg" id="msg"></div>
+  </div>
+</div>
+
+<!-- Impresión directa: cómo crear el acceso directo (Edge/Chrome con --kiosk-printing) -->
+<div class="fondo" id="fondoImp" hidden>
+  <div class="panel imp" role="dialog" aria-modal="true" aria-labelledby="impTitulo" style="width:min(640px,100%)">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+      <h2 id="impTitulo" style="margin:0">🖨 Imprimir directo, sin ventana</h2>
+      <button class="btn sec sm" type="button" id="impCerrar" aria-label="Cerrar">✕</button>
+    </div>
+    <p>Con un ícono en el escritorio, Pedidos se abre en una ventana propia y el <b>ticket</b>, el <b>remito</b> y la <b>hoja de reparto</b> salen directo por la impresora térmica, sin preguntar. Se hace una vez en cada compu con Windows.</p>
+    <ol>
+      <li><b>Poné la térmica como impresora predeterminada.</b> Inicio → Configuración → Bluetooth y dispositivos → Impresoras y escáneres. Apagá <i>"Permitir que Windows administre mi impresora predeterminada"</i>, tocá la térmica y elegí <b>Establecer como predeterminada</b>.</li>
+      <li><b>Creá el acceso directo.</b> Clic derecho en el escritorio → Nuevo → Acceso directo, pegá esta ubicación y poné de nombre <i>Pedidos (imprime directo)</i>.
+        <div class="nav"><label><input type="radio" name="impNav" value="edge" checked> Microsoft Edge</label><label><input type="radio" name="impNav" value="chrome"> Google Chrome</label></div>
+        <code id="impLinea"></code>
+        <button class="btn sm" type="button" id="impCopiar">Copiar</button>
+      </li>
+      <li><b>Abrí el ícono e iniciá sesión</b> (la primera vez; es una ventana aparte y queda recordada). Desde ahí, al tocar <b>Ticket</b>, <b>Remito sin precios</b> o la hoja de reparto, sale impreso al toque.</li>
+    </ol>
+    <p class="nota" style="color:var(--muted);font-size:13px">Solo esa ventana imprime directo; el navegador de siempre sigue mostrando la ventana de impresión. Todo lo que se imprima desde ese ícono va a la impresora predeterminada. Para volver atrás, borrá el ícono.</p>
+    <div class="msg" id="impMsg"></div>
   </div>
 </div>
 
@@ -363,6 +394,7 @@ async function cargar(){
   (r[5].data || []).forEach(function(i){ (estado.preciosLista[i.list_id] = estado.preciosLista[i.list_id] || {})[i.product_id] = Number(i.price); });
   estado.listas.forEach(function(l){ var o = el("option", null, l.name); o.value = l.id; $("eLista").appendChild(o); });
   $("lnkPrecios").hidden = estado.rol !== "admin"; $("lnkWa").hidden = estado.rol !== "admin";
+  $("btnImpDirecta").hidden = !estado.edita;
   if (estado.rol === "admin") sb.functions.invoke("whatsapp-conectar", { body: { accion: "estado" } })
     .then(function(w){ estado.waAuto = !!(w.data && w.data.conectado && w.data.integral); }).catch(function(){});
   estado.centro = r[0].data || { id: rc.data, name: "" };
@@ -870,6 +902,27 @@ function imprimir(conPrecios){
   var img = t.querySelector("img");
   if (img && !img.complete) { img.onload = img.onerror = function(){ window.print(); }; } else window.print();
 }
+/* Impresión directa: línea del acceso directo para Edge o Chrome (--kiosk-printing en un perfil aparte). */
+var RUTA_NAV = {
+  edge: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"',
+  chrome: '"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"'
+};
+function lineaAcceso(){
+  var nav = (document.querySelector('input[name="impNav"]:checked') || {}).value || "edge";
+  return RUTA_NAV[nav] + ' --kiosk-printing --user-data-dir="C:\\AgendaWellness\\Impresion-' + nav + '" --app=' + location.origin + "/pedidos.html";
+}
+function pintarAcceso(){ $("impLinea").textContent = lineaAcceso(); msg("impMsg", "", ""); }
+Array.prototype.forEach.call(document.querySelectorAll('input[name="impNav"]'), function(r){ r.addEventListener("change", pintarAcceso); });
+$("btnImpDirecta").addEventListener("click", function(){ pintarAcceso(); $("fondoImp").hidden = false; document.body.style.overflow = "hidden"; });
+function cerrarImp(){ $("fondoImp").hidden = true; document.body.style.overflow = ""; }
+$("impCerrar").addEventListener("click", cerrarImp);
+$("fondoImp").addEventListener("click", function(ev){ if (ev.target === this) cerrarImp(); });
+document.addEventListener("keydown", function(ev){ if (ev.key === "Escape" && !$("fondoImp").hidden) cerrarImp(); });
+$("impCopiar").addEventListener("click", async function(){
+  try { await navigator.clipboard.writeText(lineaAcceso()); msg("impMsg", "ok", "Copiado. Pegalo en \"Escriba la ubicación del elemento\"."); }
+  catch (e) { prompt("Copiá esta ubicación:", lineaAcceso()); }
+});
+
 $("btnTicket").addEventListener("click", function(){ imprimir(true); });
 $("btnRemito").addEventListener("click", function(){ imprimir(false); });
 
