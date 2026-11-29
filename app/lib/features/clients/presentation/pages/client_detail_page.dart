@@ -12,6 +12,7 @@ import '../../../agenda/presentation/widgets/appointment_tile.dart';
 import '../../../auth/presentation/auth_providers.dart';
 import '../../domain/entities/client.dart';
 import '../clients_providers.dart';
+import '../widgets/catalog_link_card.dart';
 import '../widgets/telegram_link_card.dart';
 import 'clinical_record_sheet.dart';
 
@@ -150,6 +151,10 @@ class _SummaryTab extends ConsumerWidget {
           ),
         const SectionTitle('Telegram'),
         TelegramLinkCard(client: c, canManage: user.canManageClients),
+        if (user.canManageClients && c.id != null) ...[
+          const SectionTitle('Catálogo'),
+          CatalogLinkCard(client: c),
+        ],
         const SectionTitle('Contacto'),
         Card(
           child: Column(

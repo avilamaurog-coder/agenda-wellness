@@ -17,6 +17,9 @@
   - Quien lo recibe elige varios ítems con cantidades; se arma un pedido o presupuesto con totales.
   - Se envía por WhatsApp al número del centro, o se imprime / guarda como PDF.
   - El carrito queda guardado en el navegador hasta que se envía o se vacía.
+  - Link personal por cliente (29/11/2026, migración 20): /catalogo?c=<centro>&k=<código>. Saluda por el
+    nombre, precarga la dirección, usa los precios de la lista del cliente y el pedido llega vinculado a su
+    ficha. No pide nombre ni WhatsApp (los toma de la ficha; el WhatsApp solo si la ficha no tiene).
 -->
 <style>
   :root{--bg:#141416;--card:#1C1E22;--card2:#23262b;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E}
@@ -26,6 +29,8 @@
   button{font:inherit}
   [hidden]{display:none!important}
   .wrap{max-width:1100px;margin:0 auto;padding:0 16px 140px}
+  .saludo{margin:0 0 12px;padding:12px 16px;border-radius:12px;background:rgba(212,166,74,.1);border:1px solid rgba(212,166,74,.35);color:var(--head)}
+  .personal{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:var(--card2);color:var(--muted);font-size:14px}
 
   .marca{display:flex;align-items:center;gap:16px;padding:26px 0 18px}
   .marca img{width:78px;height:78px;border-radius:50%;object-fit:contain;background:#fff;border:3px solid var(--gold)}
@@ -156,6 +161,7 @@
   <div id="app" hidden>
     <div class="marca" id="marca"></div>
     <div class="contacto" id="contacto"></div>
+    <div class="saludo" id="saludo" hidden></div>
     <div class="compartir" id="compartir" hidden>
       <b>Este es el enlace de tu catálogo</b> para mandarle a tus clientas (solo lo ves vos, porque tenés la sesión abierta).
       <div class="fila-link">
@@ -200,10 +206,15 @@
     <div id="filas"></div>
     <div class="totales" id="totales"></div>
 
-    <label class="c" for="fNombre">Tu nombre *</label>
-    <input id="fNombre" maxlength="80" autocomplete="name" placeholder="Ej: Laura Gómez">
-    <label class="c" for="fTel">Tu WhatsApp *</label>
-    <input id="fTel" type="tel" maxlength="30" autocomplete="tel" placeholder="Ej: 376 462 0122 (con característica)">
+    <div class="personal" id="zonaPersonal" hidden></div>
+    <div id="zonaNombre">
+      <label class="c" for="fNombre">Tu nombre *</label>
+      <input id="fNombre" maxlength="80" autocomplete="name" placeholder="Ej: Laura Gómez">
+    </div>
+    <div id="zonaTel">
+      <label class="c" for="fTel">Tu WhatsApp *</label>
+      <input id="fTel" type="tel" maxlength="30" autocomplete="tel" placeholder="Ej: 376 462 0122 (con característica)">
+    </div>
     <label class="c">¿Cómo lo recibís?</label>
     <div class="tipo" style="margin:0">
       <label><input type="radio" name="entrega" value="retiro" checked> Retiro en el local</label>
@@ -273,6 +284,8 @@ var items = {};          // clave → ítem del catálogo
 var carrito = {};        // clave → cantidad
 var claveCarrito = "gc-catalogo-carrito";
 var filtro = "todo";
+var personal = null;     // con link personal (&k=): { nombre, direccion, tiene_tel } del cliente
+function codigoPersonal(){ var k = new URLSearchParams(location.search).get("k") || ""; return /^[0-9a-f]{20,64}$/i.test(k) ? k : null; }
 
 var BASE_ENLACE = "https://agenda.grupocapybara.online/catalogo";
 function idDelEnlace(){
@@ -285,8 +298,10 @@ async function arrancar(){
   // y si no, el catálogo público por defecto.
   var cid = idDelEnlace(), tk = tokenSesion(), propio = false, r;
   // Con &l=<enlace de lista>: los precios de esa lista de precios (migración 17).
-  var lista = new URLSearchParams(location.search).get("l");
-  if (cid && lista) r = await cliente(null).rpc("public_catalog_lista", { p_center: cid, p_token: lista });
+  var lista = new URLSearchParams(location.search).get("l"), kp = codigoPersonal();
+  // Con &k=<código>: link personal del cliente (migración 20).
+  if (cid && kp) r = await cliente(null).rpc("public_catalog_cliente", { p_center: cid, p_token: kp });
+  else if (cid && lista) r = await cliente(null).rpc("public_catalog_lista", { p_center: cid, p_token: lista });
   else if (cid) r = await cliente(null).rpc("public_catalog", { p_center: cid });
   else {
     r = await cliente(tk).rpc("public_catalog");
@@ -294,20 +309,37 @@ async function arrancar(){
     if (r.error && tk) r = await cliente(null).rpc("public_catalog");
   }
   $("cargando").hidden = true;
-  if (r.error || !r.data || !r.data.enabled) { $("cerrado").hidden = false; console.error(r.error); return; }
+  if (r.error || !r.data || !r.data.enabled) {
+    if (r.data && r.data.motivo === "link") $("cerrado").textContent = "Este link ya no es válido. Pedile uno nuevo al centro.";
+    $("cerrado").hidden = false; console.error(r.error); return;
+  }
   cat = r.data;
+  personal = kp && cat.cliente ? cat.cliente : null;
   if (!cid && cat.center.id) {
     // Deja en la barra de direcciones el enlace con el centro, para que se copie bien.
     try { history.replaceState(null, "", location.pathname + "?c=" + cat.center.id); } catch (e) {}
   }
   if (propio && cat.center.id) pintarCompartir(BASE_ENLACE + "?c=" + cat.center.id);
   armarItems();
-  claveCarrito += "-" + (cat.center.id || (cat.center.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+  claveCarrito += "-" + (cat.center.id || (cat.center.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-")) + (personal ? "-k" : "");
   try { carrito = JSON.parse(localStorage.getItem(claveCarrito) || "{}") || {}; } catch (e) { carrito = {}; }
   Object.keys(carrito).forEach(function(k){ if (!items[k] || !(carrito[k] > 0)) delete carrito[k]; });
-  try { $("fNombre").value = localStorage.getItem("gc-catalogo-nombre") || ""; $("fTel").value = localStorage.getItem("gc-catalogo-tel") || ""; $("fDir").value = localStorage.getItem("gc-catalogo-dir") || ""; } catch (e) {}
+  if (personal) pintarPersonal();
+  else try { $("fNombre").value = localStorage.getItem("gc-catalogo-nombre") || ""; $("fTel").value = localStorage.getItem("gc-catalogo-tel") || ""; $("fDir").value = localStorage.getItem("gc-catalogo-dir") || ""; } catch (e) {}
   pintarMarca(); pintarPromos(); pintarTabs(); pintarListas(); actualizarCarrito();
   $("app").hidden = false;
+}
+
+/* Link personal: saludo, sin nombre (y sin WhatsApp si la ficha ya lo tiene), dirección precargada. */
+function pintarPersonal(){
+  var n = personal.nombre || "";
+  $("saludo").textContent = "¡Hola" + (n ? " " + n : "") + "! Este es tu catálogo personal de " + (cat.center.name || "el centro") + ": tu pedido nos llega directo con tus datos.";
+  $("saludo").hidden = false;
+  $("zonaNombre").hidden = true; $("fNombre").value = n;
+  $("zonaTel").hidden = !!personal.tiene_tel;
+  $("zonaPersonal").textContent = "Pedido de " + (n || "tu ficha") + (personal.tiene_tel ? " · te contactamos al WhatsApp que tenemos agendado." : ".");
+  $("zonaPersonal").hidden = false;
+  if (personal.direccion) $("fDir").value = personal.direccion;
 }
 
 function precioDe(x){
@@ -508,10 +540,11 @@ function textoPedido(numero){
 function validar(){
   if (!calcular().filas.length) { msg("err", "Elegí al menos un ítem."); return false; }
   if (Number(cat.min_order) > 0 && tipoSel() !== "presupuesto" && calcular().total < Number(cat.min_order)) { msg("err", "El pedido mínimo es de " + pesos(cat.min_order) + "."); return false; }
-  if (!$("fNombre").value.trim()) { msg("err", "Escribí tu nombre para que el centro sepa quién lo pide."); $("fNombre").focus(); return false; }
-  if ($("fTel").value.replace(/\D/g, "").length < 10) { msg("err", "Escribí tu WhatsApp con la característica (ej: 376 462 0122)."); $("fTel").focus(); return false; }
+  if (!personal && !$("fNombre").value.trim()) { msg("err", "Escribí tu nombre para que el centro sepa quién lo pide."); $("fNombre").focus(); return false; }
+  if (!(personal && personal.tiene_tel) && $("fTel").value.replace(/\D/g, "").length < 10) { msg("err", "Escribí tu WhatsApp con la característica (ej: 376 462 0122)."); $("fTel").focus(); return false; }
   if (entregaSel() === "envio" && $("fDir").value.trim().length < 5) { msg("err", "Escribí la dirección de envío (calle, número y localidad)."); $("fDir").focus(); return false; }
-  try {
+  // Con link personal no se guardan los datos en el navegador (son los de la ficha).
+  if (!personal) try {
     localStorage.setItem("gc-catalogo-nombre", $("fNombre").value.trim()); localStorage.setItem("gc-catalogo-tel", $("fTel").value.trim());
     if ($("fDir").value.trim()) localStorage.setItem("gc-catalogo-dir", $("fDir").value.trim());
   } catch (e) {}
@@ -557,7 +590,7 @@ $("btnEnviar").addEventListener("click", async function(){
     var r = await cliente(null).rpc("catalogo_crear_pedido", { p_center: cat.center.id, p_tipo: tipoSel(), p_nombre: $("fNombre").value.trim(),
       p_telefono: $("fTel").value.trim(), p_nota: $("fNota").value.trim(), p_items: items,
       p_entrega: entregaSel(), p_direccion: entregaSel() === "envio" ? $("fDir").value.trim() : null,
-      p_lista: new URLSearchParams(location.search).get("l") || null });
+      p_lista: new URLSearchParams(location.search).get("l") || null, p_cliente: personal ? codigoPersonal() : null });
     if (r.error) { console.error(r.error); aviso = " (" + (r.error.message || "no se pudo guardar en la agenda") + ")"; }
     else numero = r.data && r.data.numero;
   }

@@ -19,6 +19,8 @@
   - Aviso por WhatsApp con el mensaje armado (fase 1: se abre WhatsApp y se toca enviar).
   - Ticket para impresora térmica de 80 mm y remito sin precios (impresión del navegador).
   - Administración y recepción cargan y editan; el resto del equipo solo mira. Migración 15.
+  Link personal de catálogo (29/11/2026, migración 20): con el cliente vinculado, "🔗 Link de catálogo"
+  lo manda por WhatsApp o lo copia (/catalogo?c=<centro>&k=<código>; el pedido llega vinculado a su ficha).
   Fase 3 (29/11/2026, migraciones 18 y 19):
   - Stock: avisa si el pedido supera el stock cargado; se descuenta solo al marcar Entregado (en la base).
   - Cobrado: el pedido cobrado entra como pago en Reportes → Ventas e Ingresos vs gastos (en la base).
@@ -88,7 +90,8 @@
   .fila3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
   .encontrados{display:flex;flex-direction:column;gap:6px;margin-top:8px}
   .encontrado{display:flex;justify-content:space-between;gap:10px;align-items:center;background:#141416;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px}
-  .clienteOk{background:rgba(123,197,154,.1);border:1px solid rgba(123,197,154,.35);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+  .clienteOk{background:rgba(123,197,154,.1);border:1px solid rgba(123,197,154,.35);border-radius:10px;padding:8px 10px;font-size:14px;margin-top:8px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center}
+  .clienteOk>span{flex:1 1 100%}
   .resultados{position:relative}
   .opciones{position:absolute;left:0;right:0;top:100%;background:#1f2227;border:1px solid rgba(212,166,74,.4);border-radius:10px;z-index:3;max-height:280px;overflow-y:auto}
   .opcion{padding:8px 11px;cursor:pointer;display:flex;justify-content:space-between;gap:10px;font-size:14px;border-bottom:1px solid var(--line)}
@@ -519,7 +522,35 @@ function pintarCliente(){
   if (e.client_id) {
     b.hidden = false; b.appendChild(el("span", null, "✓ Cliente vinculado: " + (e.client_name || "")));
     if (editable()) { var q = el("button", "btn sec sm", "Cambiar"); q.type = "button"; q.addEventListener("click", function(){ e.client_id = null; pintarCliente(); buscarCliente(); }); b.appendChild(q); }
+    if (estado.edita) {
+      var lw = el("button", "btn sec sm", "🔗 Link de catálogo"); lw.type = "button"; lw.title = "Mandarle por WhatsApp su catálogo personal";
+      lw.addEventListener("click", function(){ linkCatalogo(true); }); b.appendChild(lw);
+      var lc = el("button", "btn sec sm", "Copiar link"); lc.type = "button";
+      lc.addEventListener("click", function(){ linkCatalogo(false); }); b.appendChild(lc);
+    }
   } else b.hidden = true;
+}
+/* Link personal de catálogo del cliente vinculado (migración 20). Lo crea la primera vez. */
+var BASE_CATALOGO = "https://agenda.grupocapybara.online/catalogo";
+async function linkCatalogo(porWa){
+  var e = estado.ed, w = porWa ? window.open("", "_blank") : null;
+  if (w) { try { w.opener = null; w.document.title = "Abriendo WhatsApp…"; } catch (er) {} }
+  var r = await sb.rpc("agenda_cliente_link", { p_client: e.client_id });
+  if (r.error || !r.data) { if (w) w.close(); console.error(r.error); return msg("edMsg", "err", "No pudimos armar el link del catálogo."); }
+  var link = BASE_CATALOGO + "?c=" + estado.centro.id + "&k=" + r.data;
+  if (!porWa) {
+    try { await navigator.clipboard.writeText(link); msg("edMsg", "ok", "Link del catálogo copiado."); }
+    catch (er) { prompt("Copiá el link del catálogo:", link); }
+    return;
+  }
+  var tel = String($("eTel").value || e.client_phone || "").replace(/\D/g, "");
+  if (tel.length === 10) tel = "549" + tel;
+  var nombre = (e.client_name || "").split(" ")[0];
+  var txt = "¡Hola" + (nombre ? " " + nombre : "") + "! 🌿 Este es tu catálogo personal de " + (estado.centro.name || "nuestro centro") +
+    ": elegí lo que quieras y tu pedido nos llega directo. " + link;
+  var url = (tel ? "https://wa.me/" + tel : "https://wa.me/") + "?text=" + encodeURIComponent(txt);
+  if (w) w.location.href = url; else window.open(url, "_blank", "noopener");
+  msg("edMsg", "ok", "Se abrió WhatsApp con el link del catálogo. Solo falta tocar enviar.");
 }
 var tBusca = null;
 $("eTel").addEventListener("input", function(){ estado.ed.client_id = null; pintarCliente(); clearTimeout(tBusca); tBusca = setTimeout(buscarCliente, 450); });
