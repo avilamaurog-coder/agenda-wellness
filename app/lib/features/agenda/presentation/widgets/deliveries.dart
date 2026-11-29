@@ -4,8 +4,13 @@
 // Se muestran en otro color y con ícono de camión (envío) o de local (retiro), arriba de los turnos;
 // en la vista Mes, con su marca en el calendario y en la lista del día.
 // Tocar uno abre su ficha y, desde ahí, el pedido completo en pedidos.html.
+// Tiempo real (29/11/2026, migración 21): la tabla orders está en Realtime; ante cualquier cambio de un
+// pedido del centro (RLS) se vuelve a pedir la lista, así un envío nuevo o un cambio de estado aparece solo.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/supabase/supabase_providers.dart';
@@ -84,10 +89,40 @@ class Delivery {
 String _iso(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Avisos de cambios en pedidos (Realtime). Un solo canal mientras la Agenda está abierta; agrupa los
+/// avisos seguidos (guardar un pedido genera varios) en uno cada 600 ms.
+final ordersChangesProvider = StreamProvider.autoDispose<int>((ref) {
+  final db = ref.watch(supabaseClientProvider);
+  final controller = StreamController<int>();
+  var n = 0;
+  Timer? wait;
+  final channel = db
+      .channel('orders-agenda-${DateTime.now().millisecondsSinceEpoch}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'orders',
+        callback: (_) {
+          wait?.cancel();
+          wait = Timer(const Duration(milliseconds: 600), () => controller.add(++n));
+        },
+      )
+      .subscribe();
+  ref.onDispose(() {
+    wait?.cancel();
+    db.removeChannel(channel);
+    controller.close();
+  });
+  return controller.stream;
+});
+
 /// Envíos y retiros del rango visible de la agenda (vacío para profesionales o si falla la consulta).
 final deliveriesProvider = FutureProvider.autoDispose<List<Delivery>>((ref) async {
   final user = ref.watch(sessionUserProvider);
   if (!user.isFrontDesk) return const [];
+  ref.listen(ordersChangesProvider, (_, next) {
+    if (next.hasValue) ref.invalidateSelf();
+  });
   final (from, to) = ref.watch(agendaFilterProvider.select((f) => f.range));
   try {
     final rows = await ref
