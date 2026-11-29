@@ -31,6 +31,7 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
   bool _acceptsReminders = true;
   bool _sameAsPhone = true;
   NotificationChannel _channel = NotificationChannel.whatsapp;
+  String? _priceListId; // null = General
   bool _saving = false;
   bool _loaded = false;
   Client? _original;
@@ -63,6 +64,7 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
     _birth = c.birthDate;
     _acceptsReminders = c.acceptsReminders;
     _channel = c.preferredChannel;
+    _priceListId = c.priceListId;
     _sameAsPhone = (c.whatsapp ?? '') == (c.phone ?? '');
   }
 
@@ -86,6 +88,7 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
       internalNotes: _c['internal']!.text,
       acceptsReminders: _acceptsReminders,
       preferredChannel: _channel,
+      priceListId: _priceListId,
       createdAt: _original?.createdAt,
     );
     try {
@@ -215,6 +218,30 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
               decoration: dec('Email', Icons.mail_outline),
               validator: (v) => Validators.email(v, optional: true),
             ),
+
+            // Lista de precios (Pedidos y catálogo personal toman esta lista).
+            const SectionTitle('Precios'),
+            Builder(builder: (context) {
+              final lists = ref.watch(priceListsProvider).valueOrNull ?? const <PriceListOption>[];
+              final value = lists.any((l) => l.id == _priceListId) ? _priceListId : null;
+              return DropdownButtonFormField<String?>(
+                // La clave rearma el campo cuando terminan de cargar las listas.
+                key: ValueKey('listas-${lists.length}'),
+                initialValue: value,
+                isExpanded: true,
+                decoration: dec('Lista de precios', Icons.sell_outlined).copyWith(
+                  helperText: lists.isEmpty
+                      ? 'No hay listas todavía: se crean en Pedidos → Listas de precios.'
+                      : 'Con esta lista se arman sus pedidos y su catálogo personal.',
+                  helperMaxLines: 2,
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('General (precio de cada producto)')),
+                  for (final l in lists) DropdownMenuItem<String?>(value: l.id, child: Text(l.name)),
+                ],
+                onChanged: lists.isEmpty ? null : (v) => setState(() => _priceListId = v),
+              );
+            }),
 
             const SectionTitle('Recordatorios'),
             SwitchListTile(

@@ -23,6 +23,7 @@ abstract final class ClientMapper {
         telegramChatId: j['telegram_chat_id'] as String?,
         telegramUsername: j['telegram_username'] as String?,
         telegramLinkCode: j['telegram_link_code'] as String?,
+        priceListId: j['price_list_id'] as String?,
       );
 
   static Map<String, dynamic> toRow(Client c) {
@@ -42,6 +43,7 @@ abstract final class ClientMapper {
       'internal_notes': clean(c.internalNotes),
       'accepts_reminders': c.acceptsReminders,
       'preferred_channel': c.preferredChannel.value,
+      'price_list_id': c.priceListId,
     };
   }
 

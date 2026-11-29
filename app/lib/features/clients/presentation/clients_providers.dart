@@ -74,6 +74,18 @@ final clientPaymentsProvider = FutureProvider.autoDispose.family<List<Payment>, 
   (ref, id) => ref.watch(clientRepositoryProvider).payments(id),
 );
 
+/// Lista de precios del centro (Pedidos → Listas de precios, migración 17). Sin listas: vacía.
+typedef PriceListOption = ({String id, String name});
+
+final priceListsProvider = FutureProvider.autoDispose<List<PriceListOption>>((ref) async {
+  try {
+    final rows = await ref.watch(supabaseClientProvider).from('price_lists').select('id,name').order('name');
+    return [for (final r in rows) (id: r['id'] as String, name: r['name'] as String)];
+  } catch (_) {
+    return const [];
+  }
+});
+
 /// Invalida todo lo relacionado a un cliente tras una mutación.
 void refreshClient(WidgetRef ref, String id) {
   ref.invalidate(clientProvider(id));

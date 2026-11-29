@@ -182,6 +182,14 @@ class _SummaryTab extends ConsumerWidget {
                   c.birthDate == null ? null : '${Fmt.date(c.birthDate!)} (${c.age} años)'),
               info(Icons.notifications_active_outlined, 'Recordatorios',
                   c.acceptsReminders ? 'Sí, por ${c.preferredChannel.label}' : 'No desea recibir'),
+              if (user.canManageClients)
+                info(Icons.sell_outlined, 'Lista de precios', () {
+                  final lists = ref.watch(priceListsProvider).valueOrNull ?? const <PriceListOption>[];
+                  for (final l in lists) {
+                    if (l.id == c.priceListId) return l.name;
+                  }
+                  return 'General';
+                }()),
             ],
           ),
         ),

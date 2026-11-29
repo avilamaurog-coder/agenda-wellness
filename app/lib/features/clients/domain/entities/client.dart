@@ -36,6 +36,7 @@ class Client {
     this.telegramChatId,
     this.telegramUsername,
     this.telegramLinkCode,
+    this.priceListId,
   });
 
   final String? id;
@@ -57,6 +58,9 @@ class Client {
   final String? telegramChatId;
   final String? telegramUsername;
   final String? telegramLinkCode;
+
+  /// Lista de precios del cliente (price_lists, migración 17). null = la General.
+  final String? priceListId;
 
   bool get telegramLinked => telegramChatId != null;
 
@@ -120,6 +124,7 @@ class Client {
         telegramChatId: telegramChatId,
         telegramUsername: telegramUsername,
         telegramLinkCode: telegramLinkCode,
+        priceListId: priceListId,
       );
 }
 
