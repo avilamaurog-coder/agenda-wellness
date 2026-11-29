@@ -140,7 +140,8 @@ class DeliveriesBar extends ConsumerWidget {
                   [
                     if (envios > 0) '$envios ${envios == 1 ? 'envío' : 'envíos'}',
                     if (retiros > 0) '$retiros ${retiros == 1 ? 'retiro' : 'retiros'}',
-                    if (pendientes < list.length) '${list.length - pendientes} entregados',
+                    if (pendientes < list.length)
+                      '${list.length - pendientes} ${list.length - pendientes == 1 ? 'entregado' : 'entregados'}',
                   ].join(' · '),
                   style: t.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
                 ),

@@ -51,7 +51,9 @@ class AgendaFilterNotifier extends Notifier<AgendaFilter> {
     return AgendaFilter(date: DateTime.now(), therapistId: user?.isTherapist == true ? user!.id : null);
   }
 
-  void setDate(DateTime d) => state = state.copyWith(date: d);
+  // El calendario del mes (TableCalendar) entrega fechas en UTC: 5/12 00:00 UTC se mostraba como
+  // "viernes 4" en Argentina. Se guarda siempre como día local.
+  void setDate(DateTime d) => state = state.copyWith(date: DateTime(d.year, d.month, d.day));
   void setView(AgendaView v) => state = state.copyWith(view: v);
   void setTherapist(String? id) => state = state.copyWith(therapistId: id, clearTherapist: id == null);
   void today() => state = state.copyWith(date: DateTime.now());
