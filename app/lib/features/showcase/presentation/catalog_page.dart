@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config/env.dart';
 import '../../../core/supabase/supabase_providers.dart';
@@ -76,6 +77,48 @@ Future<String?> pickCatalogLink(BuildContext context, WidgetRef ref) async {
   );
 }
 
+/// "Compartir catálogo": primero la lista de precios y después el formato (30/11/2026):
+/// mensaje con el link, o imagen promocional para estados de WhatsApp (página estado-catalogo.html,
+/// que arma la imagen 1080×1920 con QR y la comparte).
+Future<void> shareCatalog(BuildContext context, WidgetRef ref) async {
+  final link = await pickCatalogLink(context, ref);
+  if (link == null || link.isEmpty || !context.mounted) return;
+  final formato = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('¿Cómo lo compartís?', style: Theme.of(ctx).textTheme.titleMedium),
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat_outlined),
+            title: const Text('Mensaje con el link'),
+            subtitle: const Text('Para mandar por WhatsApp, Instagram o donde quieras'),
+            onTap: () => Navigator.pop(ctx, 'link'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.amp_stories_outlined),
+            title: const Text('Imagen para estados de WhatsApp'),
+            subtitle: const Text('Imagen vertical con tus productos, precios y un QR'),
+            onTap: () => Navigator.pop(ctx, 'estado'),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (formato == 'link') {
+    await Share.share('Conocé nuestros servicios y promociones 🌿 $link');
+  } else if (formato == 'estado') {
+    final q = Uri.parse(link).query;
+    await launchUrl(Uri.base.resolve('/estado-catalogo.html?$q'), webOnlyWindowName: '_self');
+  }
+}
+
 /// Cómo se ven los productos: iconos grandes (cuadrícula) o lista. Se recuerda en el dispositivo.
 enum ProductsView { grid, list }
 
@@ -115,10 +158,7 @@ class CatalogPage extends ConsumerWidget {
               IconButton(
                 tooltip: 'Compartir catálogo',
                 icon: const Icon(Icons.ios_share_rounded),
-                onPressed: () async {
-                  final link = await pickCatalogLink(context, ref);
-                  if (link != null) await Share.share('Conocé nuestros servicios y promociones 🌿 $link');
-                },
+                onPressed: () => shareCatalog(context, ref),
               ),
           ],
           bottom: const TabBar(tabs: [Tab(text: 'Servicios'), Tab(text: 'Productos'), Tab(text: 'Promociones')]),

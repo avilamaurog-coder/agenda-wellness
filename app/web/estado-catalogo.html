@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Imagen para estados · Catálogo</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<!--
+  GRUPO CAPYBARA · Agenda Wellness · Imagen promocional del catálogo para estados de WhatsApp (30/11/2026)
+  Se abre desde la app (Catálogo → Compartir → "Imagen para estados") con el mismo enlace del catálogo:
+  /estado-catalogo.html?c=<centro>[&l=<enlace de lista>]
+  - Lee el catálogo público (public_catalog / public_catalog_lista) y arma una imagen vertical 1080×1920
+    con el logo, el nombre, hasta 4 servicios/productos destacados con su precio, y un QR al catálogo.
+  - Botón Compartir (celular): imagen + texto con el link → WhatsApp → "Mi estado".
+  - También se puede descargar la imagen y copiar el texto.
+  No guarda nada: es solo para armar la imagen.
+-->
+<style>
+  :root{--bg:#141416;--card:#1C1E22;--card2:#23262b;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  [hidden]{display:none!important}
+  .wrap{max-width:980px;margin:0 auto;padding:18px 16px 110px}
+  h1{font:700 26px/1.2 'Playfair Display',Georgia,serif;color:var(--head);margin:6px 0 4px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .cols{display:grid;grid-template-columns:minmax(0,340px) 1fr;gap:22px;align-items:start}
+  @media (max-width:760px){.cols{grid-template-columns:1fr}}
+  .vista{width:100%;max-width:340px;aspect-ratio:9/16;border-radius:18px;border:1px solid var(--line);background:#000;display:block;margin:0 auto}
+  .caja{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+  .caja h2{font-size:15px;margin:0 0 8px;color:var(--head)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:11px;padding:11px 16px;font-weight:700;cursor:pointer;background:var(--gold);color:#141416;text-decoration:none;font-size:15px}
+  .btn.sec{background:transparent;color:var(--head);border:1px solid rgba(255,255,255,.2)}
+  .btn.wa{background:#25D366;color:#0b2914}
+  .acciones{display:flex;flex-wrap:wrap;gap:8px}
+  textarea{width:100%;min-height:92px;background:#121214;border:1px solid rgba(255,255,255,.14);border-radius:10px;color:var(--txt);padding:10px;font:inherit;resize:vertical}
+  .items{display:grid;gap:6px;max-height:260px;overflow:auto}
+  .items label{display:flex;gap:10px;align-items:center;padding:6px 8px;border-radius:9px;background:var(--card2);cursor:pointer}
+  .items img,.items .ph{width:38px;height:38px;border-radius:8px;object-fit:cover;background:#2b2e34;display:grid;place-items:center;flex:none}
+  .items small{color:var(--muted)}
+  .nota{color:var(--muted);font-size:13.5px}
+  .msg{margin-top:8px;font-size:14px}.msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+  .vacio{color:var(--muted);text-align:center;padding:60px 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="cargando" class="vacio">Armando la imagen…</div>
+  <div id="error" class="vacio" hidden>No pudimos abrir el catálogo. Volvé a la app y probá de nuevo.</div>
+  <a class="btn sec" href="/" style="margin-bottom:10px">← Volver a la agenda</a>
+  <div id="app" hidden>
+    <h1>Imagen para estados de WhatsApp</h1>
+    <p class="sub" id="subtitulo">Una imagen vertical con tu catálogo, lista para subir a tu estado.</p>
+    <div class="cols">
+      <canvas id="lienzo" class="vista" width="1080" height="1920" aria-label="Vista previa de la imagen"></canvas>
+      <div>
+        <div class="caja">
+          <h2>1. Compartila</h2>
+          <div class="acciones">
+            <button class="btn wa" type="button" id="btnCompartir" hidden>Compartir en WhatsApp</button>
+            <button class="btn" type="button" id="btnDescargar">Descargar imagen</button>
+            <button class="btn sec" type="button" id="btnCopiar">Copiar texto con el link</button>
+          </div>
+          <p class="nota" id="ayuda">En el celular: tocá <b>Compartir en WhatsApp</b>, elegí WhatsApp y después <b>Mi estado</b>. El texto con el link va como descripción, así tus clientes lo pueden tocar. Si no aparece, pegalo (ya queda copiado).</p>
+          <div class="msg" id="msg"></div>
+        </div>
+        <div class="caja">
+          <h2>2. Texto del estado</h2>
+          <textarea id="texto" maxlength="600"></textarea>
+        </div>
+        <div class="caja">
+          <h2>3. ¿Qué mostrás? <small class="nota">(hasta 4)</small></h2>
+          <div class="items" id="items"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<script>
+(function(){
+"use strict";
+var SB_URL = "https://qmjrndimibjoxrigvmgt.supabase.co";
+var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFtanJuZGltaWJqb3hyaWd2bWd0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyODY1MTQsImV4cCI6MjExMDg2MjUxNH0.HNS36EbHA7FO84XTXsr6JN9CElkwoep8CbBd8wDm84c";
+var BASE = "https://agenda.grupocapybara.online/catalogo";
+var W = 1080, H = 1920;
+
+function $(id){ return document.getElementById(id); }
+function el(tag, cls, txt){ var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function pesos(n){ return "$ " + Number(n).toLocaleString("es-AR", {maximumFractionDigits:0}); }
+function msg(tipo, t){ $("msg").className = "msg " + (tipo||""); $("msg").textContent = t || ""; }
+var q = new URLSearchParams(location.search);
+var cid = /^[0-9a-f-]{36}$/i.test(q.get("c") || "") ? q.get("c") : null;
+var lista = /^[0-9a-f]{20,64}$/i.test(q.get("l") || "") ? q.get("l") : null;
+var enlace = cid ? BASE + "?c=" + cid + (lista ? "&l=" + lista : "") : BASE;
+
+var cat = null, todos = [], elegidos = [], imgs = {}, logo = null;
+var cv = $("lienzo"), x = cv.getContext("2d");
+
+function cargarImg(src){
+  return new Promise(function(ok){
+    if (!src) return ok(null);
+    var i = new Image(); i.crossOrigin = "anonymous";
+    i.onload = function(){ ok(i); }; i.onerror = function(){ ok(null); };   // sin imagen: va con ícono
+    i.src = src;
+  });
+}
+function precio(xx){
+  var p = Number(xx.price) || 0, pr = xx.promo_price != null ? Number(xx.promo_price) : null;
+  return { lista: p, final: (pr != null && pr > 0 && pr < p) ? pr : p, promo: pr != null && pr > 0 && pr < p };
+}
+
+async function arrancar(){
+  if (!cid) throw new Error("sin centro");
+  var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  var r = lista ? await sb.rpc("public_catalog_lista", { p_center: cid, p_token: lista }) : await sb.rpc("public_catalog", { p_center: cid });
+  if (r.error || !r.data || !r.data.enabled) throw (r.error || new Error("catálogo cerrado"));
+  cat = r.data;
+  // Promos primero, después servicios, combos y productos; los que tienen imagen van adelante.
+  (cat.posts || []).forEach(function(p){
+    var base = p.service_id ? (cat.services||[]).filter(function(s){ return s.id === p.service_id; })[0]
+      : p.product_id ? (cat.products||[]).filter(function(s){ return s.id === p.product_id; })[0]
+      : p.combo_id ? (cat.combos||[]).filter(function(s){ return s.id === p.combo_id; })[0] : null;
+    todos.push({ k: "x:" + p.id, nombre: p.title, img: p.image_url || (base && base.image_url), precio: base ? precio(base) : null, emoji: "✨" });
+  });
+  (cat.services || []).forEach(function(s){ todos.push({ k: "s:" + s.id, nombre: s.name, img: s.image_url, precio: precio(s), emoji: "🌿" }); });
+  (cat.combos || []).forEach(function(s){ todos.push({ k: "c:" + s.id, nombre: s.name, img: null, precio: precio(s), emoji: "✨" }); });
+  (cat.products || []).forEach(function(s){ todos.push({ k: "p:" + s.id, nombre: s.name, img: s.image_url, precio: precio(s), emoji: "📦" }); });
+  var conImg = todos.filter(function(t){ return t.img; }), sinImg = todos.filter(function(t){ return !t.img; });
+  elegidos = conImg.concat(sinImg).slice(0, 4).map(function(t){ return t.k; });
+
+  var c = cat.center;
+  document.title = "Imagen para estados · " + (c.name || "");
+  $("subtitulo").textContent = "Una imagen vertical con el catálogo de " + (c.name || "tu centro") + ", lista para subir a tu estado.";
+  $("texto").value = "🛍️ ¡Ya podés hacer tu pedido online!\nElegí lo que quieras de nuestro catálogo y mandalo por WhatsApp en un minuto 👇\n" + enlace;
+  logo = await cargarImg(c.logo_url);
+  await Promise.all(todos.map(function(t){ return cargarImg(t.img).then(function(i){ imgs[t.k] = i; }); }));
+  pintarItems();
+  try { await document.fonts.load("700 80px 'Playfair Display'"); await document.fonts.load("800 60px Inter"); } catch (e) {}
+  dibujar();
+  $("cargando").hidden = true; $("app").hidden = false;
+  if (navigator.canShare && navigator.canShare({ files: [new File([new Blob(["x"])], "a.png", { type: "image/png" })] })) $("btnCompartir").hidden = false;
+}
+
+function pintarItems(){
+  var cont = $("items"); cont.innerHTML = "";
+  if (!todos.length) { cont.appendChild(el("div", "nota", "Tu catálogo todavía no tiene nada cargado.")); return; }
+  todos.forEach(function(t){
+    var l = el("label"), ch = el("input"); ch.type = "checkbox"; ch.checked = elegidos.indexOf(t.k) >= 0;
+    ch.addEventListener("change", function(){
+      if (ch.checked) { if (elegidos.length >= 4) { ch.checked = false; msg("err", "Podés mostrar hasta 4. Destildá uno primero."); return; } elegidos.push(t.k); }
+      else elegidos = elegidos.filter(function(k){ return k !== t.k; });
+      msg(); dibujar();
+    });
+    l.appendChild(ch);
+    if (imgs[t.k]) { var im = el("img"); im.src = t.img; im.alt = ""; l.appendChild(im); } else l.appendChild(el("div", "ph", t.emoji));
+    var tx = el("div"); tx.appendChild(el("div", null, t.nombre));
+    if (t.precio && t.precio.final) tx.appendChild(el("small", null, pesos(t.precio.final)));
+    l.appendChild(tx); cont.appendChild(l);
+  });
+}
+
+/* ---------- Dibujo de la imagen 1080×1920 ---------- */
+function redondo(x0, y0, w, h, r){ x.beginPath(); x.moveTo(x0 + r, y0); x.arcTo(x0 + w, y0, x0 + w, y0 + h, r); x.arcTo(x0 + w, y0 + h, x0, y0 + h, r); x.arcTo(x0, y0 + h, x0, y0, r); x.arcTo(x0, y0, x0 + w, y0, r); x.closePath(); }
+function lineas(texto, ancho, max){
+  var pal = String(texto || "").split(/\s+/), out = [], l = "";
+  pal.forEach(function(p){ var pr = l ? l + " " + p : p; if (x.measureText(pr).width > ancho && l) { out.push(l); l = p; } else l = pr; });
+  if (l) out.push(l);
+  if (max && out.length > max) { out = out.slice(0, max); var u = out[max - 1]; while (u && x.measureText(u + "…").width > ancho) u = u.slice(0, -1); out[max - 1] = u + "…"; }
+  return out;
+}
+function cubrir(im, dx, dy, dw, dh){
+  var r = Math.max(dw / im.width, dh / im.height), sw = dw / r, sh = dh / r;
+  x.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, dx, dy, dw, dh);
+}
+function dibujar(){
+  var c = cat.center;
+  var g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1d1a14"); g.addColorStop(.5, "#131315"); g.addColorStop(1, "#0b0b0d");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  var rg = x.createRadialGradient(W * .85, 140, 10, W * .85, 140, 760); rg.addColorStop(0, "rgba(212,166,74,.30)"); rg.addColorStop(1, "rgba(212,166,74,0)");
+  x.fillStyle = rg; x.fillRect(0, 0, W, H);
+
+  // Marca
+  var cy = 190;
+  x.save(); x.beginPath(); x.arc(W / 2, cy, 112, 0, 7); x.fillStyle = "#fff"; x.fill(); x.lineWidth = 8; x.strokeStyle = "#D4A64A"; x.stroke(); x.clip();
+  if (logo) { var r = Math.min(200 / logo.width, 200 / logo.height); x.drawImage(logo, W / 2 - logo.width * r / 2, cy - logo.height * r / 2, logo.width * r, logo.height * r); }
+  else { x.fillStyle = "#D4A64A"; x.font = "700 120px 'Playfair Display', Georgia, serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText((c.name || "?").charAt(0).toUpperCase(), W / 2, cy + 6); x.textBaseline = "alphabetic"; }
+  x.restore();
+  x.textAlign = "center"; x.fillStyle = "#F3EFE7"; x.font = "700 76px 'Playfair Display', Georgia, serif";
+  var ln = lineas(c.name || "", 940, 2), y = 395;
+  ln.forEach(function(l){ x.fillText(l, W / 2, y); y += 84; });
+  x.fillStyle = "#D4A64A"; x.font = "800 62px Inter, sans-serif"; x.fillText("¡Hacé tu pedido online!", W / 2, y + 24);
+  x.fillStyle = "#A1A9B1"; x.font = "500 36px Inter, sans-serif"; x.fillText("Elegí, armá tu pedido y mandalo por WhatsApp", W / 2, y + 82);
+
+  // Destacados (hasta 4, en 2 columnas)
+  var lista4 = elegidos.map(function(k){ return todos.filter(function(t){ return t.k === k; })[0]; }).filter(Boolean);
+  var top = y + 130, gap = 30, cw = 465, n = lista4.length;
+  var ch = n <= 2 ? 620 : 430, filas = Math.ceil(n / 2);
+  lista4.forEach(function(t, i){
+    var col = i % 2, fila = Math.floor(i / 2);
+    var cx = n === 1 ? (W - cw) / 2 : 60 + col * (cw + gap) + (n === 3 && i === 2 ? (cw + gap) / 2 : 0), cyy = top + fila * (ch + gap);
+    x.save(); redondo(cx, cyy, cw, ch, 28); x.fillStyle = "#1C1E22"; x.fill(); x.lineWidth = 2; x.strokeStyle = "rgba(212,166,74,.45)"; x.stroke(); x.clip();
+    var ih = ch - 170;
+    if (imgs[t.k]) cubrir(imgs[t.k], cx, cyy, cw, ih);
+    else { var gg = x.createLinearGradient(cx, cyy, cx + cw, cyy + ih); gg.addColorStop(0, "#2a241a"); gg.addColorStop(1, "#3a3220"); x.fillStyle = gg; x.fillRect(cx, cyy, cw, ih);
+      x.font = Math.round(ih * .4) + "px 'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(t.emoji, cx + cw / 2, cyy + ih / 2); x.textBaseline = "alphabetic"; }
+    if (t.precio && t.precio.promo) { x.fillStyle = "#D4A64A"; redondo(cx + 18, cyy + 18, 150, 54, 27); x.fill(); x.fillStyle = "#141416"; x.font = "800 30px Inter, sans-serif"; x.textAlign = "center"; x.fillText("PROMO", cx + 93, cyy + 56); }
+    x.restore();
+    x.textAlign = "left"; x.fillStyle = "#F3EFE7"; x.font = "700 36px Inter, sans-serif";
+    lineas(t.nombre, cw - 44, 2).forEach(function(l, j){ x.fillText(l, cx + 22, cyy + ih + 50 + j * 42); });
+    if (t.precio && t.precio.final) {
+      var py = cyy + ch - 22;
+      x.font = "800 42px Inter, sans-serif"; x.fillStyle = t.precio.promo ? "#E0B865" : "#F3EFE7"; x.fillText(pesos(t.precio.final), cx + 22, py);
+      if (t.precio.promo) { var w1 = x.measureText(pesos(t.precio.final)).width; x.font = "500 30px Inter, sans-serif"; x.fillStyle = "#8b9198";
+        var tx2 = pesos(t.precio.lista), w2 = x.measureText(tx2).width; x.fillText(tx2, cx + 40 + w1, py - 2); x.fillRect(cx + 40 + w1, py - 13, w2, 3); }
+    }
+  });
+  if (!n) { x.fillStyle = "#A1A9B1"; x.font = "500 40px Inter, sans-serif"; x.textAlign = "center"; x.fillText("Servicios · Combos · Productos", W / 2, top + 200); }
+
+  // Pie: QR + llamado
+  var by = H - 360;
+  x.save(); redondo(60, by, W - 120, 300, 32); x.fillStyle = "rgba(255,255,255,.06)"; x.fill(); x.strokeStyle = "rgba(212,166,74,.5)"; x.lineWidth = 2; x.stroke(); x.restore();
+  var qs = 250, qx = 85, qy = by + 25;
+  x.fillStyle = "#fff"; redondo(qx, qy, qs, qs, 18); x.fill();
+  try {
+    var qr = qrcode(0, "M"); qr.addData(enlace); qr.make();
+    var m = qr.getModuleCount(), cel = (qs - 28) / m; x.fillStyle = "#141416";
+    for (var rr = 0; rr < m; rr++) for (var cc = 0; cc < m; cc++) if (qr.isDark(rr, cc)) x.fillRect(qx + 14 + cc * cel, qy + 14 + rr * cel, Math.ceil(cel), Math.ceil(cel));
+  } catch (e) { console.error(e); }
+  x.textAlign = "left"; x.fillStyle = "#F3EFE7"; x.font = "800 50px Inter, sans-serif"; x.fillText("Tocá el link 👇", 375, by + 100);
+  x.fillStyle = "#A1A9B1"; x.font = "500 33px Inter, sans-serif"; x.fillText("o escaneá el código", 375, by + 150);
+  x.fillStyle = "#E0B865"; x.font = "600 30px Inter, sans-serif";
+  var tel = c.whatsapp || c.phone; x.fillText(tel ? "WhatsApp " + tel : "Pedidos por WhatsApp", 375, by + 215);
+  if (c.instagram) { x.fillStyle = "#A1A9B1"; x.font = "500 28px Inter, sans-serif"; x.fillText("@" + String(c.instagram).replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//, "").replace(/\/$/, ""), 375, by + 258); }
+}
+
+function archivo(){
+  return new Promise(function(ok){ cv.toBlob(function(b){ ok(new File([b], "catalogo-estado.png", { type: "image/png" })); }, "image/png"); });
+}
+async function copiarTexto(){
+  try { await navigator.clipboard.writeText($("texto").value); return true; } catch (e) { $("texto").select(); try { return document.execCommand("copy"); } catch (e2) { return false; } }
+}
+$("btnCompartir").addEventListener("click", async function(){
+  msg();
+  try {
+    await copiarTexto();
+    var f = await archivo();
+    await navigator.share({ files: [f], text: $("texto").value });
+    msg("ok", "Listo. Si el texto no apareció en el estado, pegalo como descripción: ya está copiado.");
+  } catch (e) { if (e && e.name !== "AbortError") msg("err", "No se pudo compartir desde este navegador. Descargá la imagen y subila a tu estado."); }
+});
+$("btnDescargar").addEventListener("click", async function(){
+  var f = await archivo(), a = document.createElement("a");
+  a.href = URL.createObjectURL(f); a.download = "catalogo-estado.png"; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+  var ok = await copiarTexto();
+  msg("ok", "Imagen descargada." + (ok ? " El texto con el link quedó copiado: pegalo como descripción del estado." : ""));
+});
+$("btnCopiar").addEventListener("click", async function(){ msg(await copiarTexto() ? "ok" : "err", "Texto copiado."); });
+
+arrancar().catch(function(e){ console.error(e); $("cargando").hidden = true; $("error").hidden = false; });
+})();
+</script>
+</body>
+</html>
