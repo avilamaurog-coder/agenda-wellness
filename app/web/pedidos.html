@@ -19,6 +19,9 @@
   - Aviso por WhatsApp con el mensaje armado (fase 1: se abre WhatsApp y se toca enviar).
   - Ticket para impresora térmica de 80 mm y remito sin precios (impresión del navegador).
   - Administración y recepción cargan y editan; el resto del equipo solo mira. Migración 15.
+  Impresión automática (29/11/2026): en "🖨 Imprimir directo" se activa, solo en esta compu, que cada pedido
+  nuevo salga impreso solo (ticket 80 mm). Escucha la tabla orders en tiempo real (migración 21) y no repite
+  pedidos ya impresos (lista guardada en el navegador). Pensado para la ventana del acceso directo.
   Impresión directa (29/11/2026): "🖨 Imprimir directo" explica cómo crear un acceso directo que abre
   Pedidos en Edge/Chrome con --kiosk-printing: ticket, remito y hoja de reparto salen sin la ventana de
   impresión, por la impresora predeterminada de Windows. No cambia la base ni la app.
@@ -126,6 +129,8 @@
   #login{max-width:420px;margin:60px auto}
   @media(max-width:620px){.fila2,.fila3{grid-template-columns:1fr}table.ren .p{width:86px}table.ren .d{width:70px}table.ren .n{width:52px}}
 
+  .imp .auto{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px;margin:10px 0}
+  .imp .auto .chk{display:flex;gap:8px;align-items:center}
   /* Ticket térmico 80 mm: solo se ve al imprimir */
   #ticket{display:none}
   @media print{
@@ -178,6 +183,7 @@
       <a class="btn sec sm" href="/precios.html" id="lnkPrecios" hidden>🏷 Listas de precios</a>
       <a class="btn sec sm" href="/whatsapp.html" id="lnkWa" hidden>💬 WhatsApp automático</a>
       <button class="btn sec sm" type="button" id="btnImpDirecta" hidden>🖨 Imprimir directo</button>
+      <button class="btn sm" type="button" id="impAutoPill" hidden title="Cada pedido nuevo se imprime solo en esta compu">🖨 Automático: activo</button>
       <input type="search" id="buscar" placeholder="Buscar por número, cliente o teléfono…">
       <select id="fEstado" aria-label="Estado">
         <option value="activos">Abiertos</option>
@@ -220,6 +226,14 @@
       </li>
       <li><b>Abrí el ícono e iniciá sesión</b> (la primera vez; es una ventana aparte y queda recordada). Desde ahí, al tocar <b>Ticket</b>, <b>Remito sin precios</b> o la hoja de reparto, sale impreso al toque.</li>
     </ol>
+    <div class="auto">
+      <label class="chk"><input type="checkbox" id="impAuto"> <span><b>Imprimir automático cada pedido nuevo</b> (solo en esta compu)</span></label>
+      <div class="nav" id="impAutoOpc">
+        <label><input type="radio" name="impAutoQue" value="catalogo" checked> Solo los que llegan del catálogo</label>
+        <label><input type="radio" name="impAutoQue" value="todos"> Todos los pedidos nuevos</label>
+      </div>
+      <p class="nota" style="color:var(--muted);font-size:13px;margin:4px 0 0">Sale el ticket con precios apenas entra el pedido. Dejá esta página abierta (sin minimizar), idealmente desde el ícono del paso 2 para que no pregunte. Si la página estuvo cerrada, al abrirla imprime los pedidos de las últimas 12 horas que todavía no salieron.</p>
+    </div>
     <p class="nota" style="color:var(--muted);font-size:13px">Solo esa ventana imprime directo; el navegador de siempre sigue mostrando la ventana de impresión. Todo lo que se imprima desde ese ícono va a la impresora predeterminada. Para volver atrás, borrá el ícono.</p>
     <div class="msg" id="impMsg"></div>
   </div>
@@ -407,6 +421,7 @@ async function cargar(){
   $("btnNuevo").hidden = !estado.edita;
   $("app").hidden = false;
   await cargarPedidos();
+  pintarAuto(); revisarPendientesAuto(); escucharPedidos();
   var abrirId = new URLSearchParams(location.search).get("p");
   if (abrirId) { var p = estado.pedidos.find(function(x){ return x.id === abrirId; }); if (p) abrir(p); }
 }
@@ -858,8 +873,8 @@ $("btnWa").addEventListener("click", function(){
 });
 
 /* Ticket térmico 80 mm y remito */
-function imprimir(conPrecios){
-  var e = estado.ed, c = estado.centro, t = $("ticket"); t.innerHTML = "";
+function imprimir(conPrecios, pedido){
+  var e = pedido || estado.ed, c = estado.centro, t = $("ticket"); t.innerHTML = "";
   function linea(cls, txt){ var d = el("div", cls, txt); t.appendChild(d); return d; }
   function par(a, b, cls){ var d = el("div", "r" + (cls ? " " + cls : "")); d.appendChild(el("span", null, a)); d.appendChild(el("span", null, b)); t.appendChild(d); }
   if (c.logo_url) { var im = el("img"); im.src = c.logo_url; im.alt = ""; t.appendChild(im); }
@@ -884,7 +899,11 @@ function imprimir(conPrecios){
     t.appendChild(d);
   });
   t.appendChild(el("hr"));
-  var tt = calc(), pagado = $("ePagado").checked, forma = $("eForma").value;
+  var tt, pagado, forma;
+  if (pedido) {
+    var sub = e.items.reduce(function(a, r){ return a + subRen(r); }, 0), ds = Number(e.discount) || 0, en = Number(e.shipping) || 0;
+    tt = { sub: sub, desc: ds, env: en, tot: Math.max(sub - ds, 0) + en }; pagado = !!e.paid; forma = e.payment_method || "";
+  } else { tt = calc(); pagado = $("ePagado").checked; forma = $("eForma").value; }
   if (conPrecios) {
     par("Subtotal", plata(tt.sub));
     if (tt.desc) par("Descuento", "-" + plata(tt.desc));
@@ -898,7 +917,8 @@ function imprimir(conPrecios){
   }
   if (e.notes_client) { t.appendChild(el("hr")); linea("", e.notes_client); }
   t.appendChild(el("hr")); linea("c", "¡Gracias por tu compra!"); linea("c", " ");
-  registrar("impreso", { tipo: conPrecios ? "ticket" : "remito" });
+  if (pedido) sb.from("order_events").insert({ order_id: e.id, event: "impreso", detail: { tipo: "ticket", automatico: true } }).then(function(){});
+  else registrar("impreso", { tipo: conPrecios ? "ticket" : "remito" });
   var img = t.querySelector("img");
   if (img && !img.complete) { img.onload = img.onerror = function(){ window.print(); }; } else window.print();
 }
@@ -922,6 +942,75 @@ $("impCopiar").addEventListener("click", async function(){
   try { await navigator.clipboard.writeText(lineaAcceso()); msg("impMsg", "ok", "Copiado. Pegalo en \"Escriba la ubicación del elemento\"."); }
   catch (e) { prompt("Copiá esta ubicación:", lineaAcceso()); }
 });
+
+/* ---------- impresión automática de pedidos nuevos (solo en esta compu) ---------- */
+var CLAVE_AUTO = "pedidos_impresion_auto";   // { on, que, desde, hechos:[ids] }
+function cfgAuto(){ try { return JSON.parse(localStorage.getItem(CLAVE_AUTO)) || {}; } catch (e) { return {}; } }
+function guardarAuto(c){ localStorage.setItem(CLAVE_AUTO, JSON.stringify(c)); pintarAuto(); }
+function pintarAuto(){
+  var c = cfgAuto(), on = !!c.on && estado.edita;
+  $("impAuto").checked = !!c.on;
+  var r = document.querySelector('input[name="impAutoQue"][value="' + (c.que || "catalogo") + '"]'); if (r) r.checked = true;
+  $("impAutoOpc").style.opacity = c.on ? "1" : ".5";
+  $("impAutoPill").hidden = !on;
+}
+$("impAuto").addEventListener("change", function(){
+  var c = cfgAuto(); c.on = this.checked;
+  // Al activar, se imprime de acá en adelante: lo que ya estaba no sale.
+  if (c.on) { c.desde = new Date().toISOString(); c.hechos = estado.pedidos.map(function(p){ return p.id; }).slice(0, 300); }
+  guardarAuto(c);
+  msg("impMsg", "ok", c.on ? "Listo: cada pedido nuevo va a salir impreso en esta compu." : "Impresión automática apagada.");
+});
+Array.prototype.forEach.call(document.querySelectorAll('input[name="impAutoQue"]'), function(r){
+  r.addEventListener("change", function(){ var c = cfgAuto(); c.que = this.value; guardarAuto(c); });
+});
+$("impAutoPill").addEventListener("click", function(){ $("btnImpDirecta").click(); });
+
+function correspondeAuto(p, c){
+  if (!c.on || !estado.edita || !p || !p.id) return false;
+  if ((c.hechos || []).indexOf(p.id) >= 0) return false;
+  var limite = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
+  if (!p.created_at || p.created_at < (c.desde || "") || p.created_at < limite) return false;
+  if (p.status === "cancelado") return false;
+  return (c.que || "catalogo") === "todos" || p.origin !== "manual";
+}
+var colaImp = [], imprimiendo = false;
+function encolarAuto(p){
+  var c = cfgAuto(); if (!correspondeAuto(p, c)) return;
+  c.hechos = [p.id].concat(c.hechos || []).slice(0, 300); guardarAuto(c);   // se marca antes para no repetir
+  colaImp.push(p.id); siguienteImp();
+}
+async function siguienteImp(){
+  if (imprimiendo || !colaImp.length) return;
+  imprimiendo = true;
+  var id = colaImp.shift();
+  try {
+    var r = await Promise.all([
+      sb.from("orders").select("*").eq("id", id).maybeSingle(),
+      sb.from("order_items").select("*").eq("order_id", id).order("sort")
+    ]);
+    if (r[0].data) {
+      var p = Object.assign({}, r[0].data, { items: (r[1].data || []).map(function(x){ return { item_type: x.item_type, ref_id: x.ref_id, code: x.code, name: x.name, qty: Number(x.qty), unit_price: Number(x.unit_price), discount: Number(x.discount) }; }) });
+      imprimir(true, p);
+      msg("msg", "ok", "🖨 Se imprimió el pedido " + num(p) + " de " + (p.client_name || "un cliente") + ".");
+    }
+  } catch (e) { console.error(e); msg("msg", "err", "No pudimos imprimir solo un pedido nuevo. Abrilo y tocá Ticket."); }
+  // Pausa entre tickets para que la impresora no los mezcle.
+  setTimeout(function(){ imprimiendo = false; siguienteImp(); }, 2500);
+}
+function revisarPendientesAuto(){ estado.pedidos.slice().reverse().forEach(encolarAuto); }
+
+/* Tiempo real: la lista se actualiza sola y los pedidos nuevos se imprimen si está activado. */
+var tRecarga = null;
+function escucharPedidos(){
+  sb.channel("pedidos-" + estado.centro.id)
+    .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, function(ev){
+      if (ev.eventType === "INSERT" && ev.new) encolarAuto(ev.new);
+      clearTimeout(tRecarga);
+      tRecarga = setTimeout(function(){ if (!estado.ed) cargarPedidos(); }, 800);
+    })
+    .subscribe(function(st){ if (st === "SUBSCRIBED") cargarPedidos().then(revisarPendientesAuto); });
+}
 
 $("btnTicket").addEventListener("click", function(){ imprimir(true); });
 $("btnRemito").addEventListener("click", function(){ imprimir(false); });
