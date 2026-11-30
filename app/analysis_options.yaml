@@ -9,6 +9,8 @@ analyzer:
     strict-raw-types: true
   exclude:
     - "**/*.g.dart"
+    - build/**
+    - web/**
 
 linter:
   rules:
