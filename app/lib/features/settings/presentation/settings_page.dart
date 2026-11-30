@@ -56,6 +56,15 @@ class SettingsPage extends ConsumerWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => launchUrl(Uri.base.resolve('/pedidos.html'), webOnlyWindowName: '_self'),
                   ),
+                // Listas de precios (página web precios.html, migración 17): crear, editar y borrar listas.
+                if (user.isAdmin)
+                  ListTile(
+                    leading: const Icon(Icons.sell_outlined),
+                    title: const Text('Listas de precios'),
+                    subtitle: const Text('Crear listas (mayorista, revendedor…), precios y mínimos'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => launchUrl(Uri.base.resolve('/precios.html'), webOnlyWindowName: '_self'),
+                  ),
                 // Gastos del centro (página web gastos.html, migración 13): facturas leídas con IA.
                 if (user.isAdmin)
                   ListTile(

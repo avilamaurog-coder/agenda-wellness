@@ -79,7 +79,7 @@ typedef PriceListOption = ({String id, String name});
 
 final priceListsProvider = FutureProvider.autoDispose<List<PriceListOption>>((ref) async {
   try {
-    final rows = await ref.watch(supabaseClientProvider).from('price_lists').select('id,name').order('name');
+    final rows = await ref.watch(supabaseClientProvider).from('price_lists').select('id,name').order('name', ascending: true);
     return [for (final r in rows) (id: r['id'] as String, name: r['name'] as String)];
   } catch (_) {
     return const [];

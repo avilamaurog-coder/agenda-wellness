@@ -10,6 +10,7 @@ import '../../../core/utils/validators.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../data/supabase_showcase_repository.dart';
 import '../domain/showcase.dart';
+import 'product_list_prices.dart';
 
 class ProductFormPage extends ConsumerStatefulWidget {
   const ProductFormPage({super.key, this.product});
@@ -33,11 +34,21 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   Uint8List? _image;
   bool _saving = false;
 
+  // Precios fijos por lista de precios (product_list_prices.dart): un controlador por lista.
+  final _listPrices = <String, TextEditingController>{};
+  TextEditingController _listCtrl(String listId, num? initial) => _listPrices.putIfAbsent(
+      listId, () => TextEditingController(text: initial == null ? '' : initial.toStringAsFixed(0)));
+  num? _base() {
+    final price = Validators.parseMoney(_price.text);
+    final promo = Validators.parseMoney(_promo.text);
+    return (promo != null && promo > 0 && price != null && promo < price) ? promo : price;
+  }
+
   bool get _editing => widget.product?.id != null;
 
   @override
   void dispose() {
-    for (final c in [_name, _description, _category, _brand, _price, _promo, _stock]) {
+    for (final c in [_name, _description, _category, _brand, _price, _promo, _stock, ..._listPrices.values]) {
       c.dispose();
     }
     super.dispose();
@@ -54,7 +65,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     String? v(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
     setState(() => _saving = true);
     try {
-      await ref.read(showcaseRepositoryProvider).saveProduct(
+      final saved = await ref.read(showcaseRepositoryProvider).saveProduct(
             Product(
               id: widget.product?.id,
               name: _name.text,
@@ -71,6 +82,10 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
             ),
             image: _image,
           );
+      if (_listPrices.isNotEmpty) {
+        await saveProductListPrices(ref, saved.id!, {for (final e in _listPrices.entries) e.key: e.value.text});
+        ref.invalidate(productListPricesProvider(saved.id));
+      }
       ref.invalidate(productsProvider);
       if (mounted) {
         context.showSnack(_editing ? 'Producto actualizado' : 'Producto creado');
@@ -185,6 +200,16 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
               controller: _stock,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Stock', helperText: 'Vacío = no controlar stock'),
+            ),
+            const SectionTitle('Precios por lista'),
+            // Se recalcula la ayuda "Por regla" al cambiar el precio o la promo.
+            ListenableBuilder(
+              listenable: Listenable.merge([_price, _promo]),
+              builder: (_, __) => ProductListPricesSection(
+                productId: widget.product?.id,
+                controllers: _listCtrl,
+                basePrice: _base,
+              ),
             ),
             const SizedBox(height: 8),
             SwitchListTile(

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/utils/formatters.dart';
 import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/common_widgets.dart';
+import '../../../auth/presentation/auth_providers.dart';
 import '../../domain/entities/client.dart';
 import '../clients_providers.dart';
 
@@ -38,8 +40,19 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
 
   bool get _editing => widget.clientId != null;
 
+  // Al volver a esta pestaña (por ejemplo, después de crear una lista en precios.html) se releen las listas.
+  late final AppLifecycleListener _vuelta =
+      AppLifecycleListener(onResume: () => ref.invalidate(priceListsProvider));
+
+  @override
+  void initState() {
+    super.initState();
+    _vuelta; // crea el listener
+  }
+
   @override
   void dispose() {
+    _vuelta.dispose();
     for (final c in _c.values) {
       c.dispose();
     }
@@ -231,7 +244,7 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
                 isExpanded: true,
                 decoration: dec('Lista de precios', Icons.sell_outlined).copyWith(
                   helperText: lists.isEmpty
-                      ? 'No hay listas todavía: se crean en Pedidos → Listas de precios.'
+                      ? 'No hay listas todavía: se crean en Más → Listas de precios.'
                       : 'Con esta lista se arman sus pedidos y su catálogo personal.',
                   helperMaxLines: 2,
                 ),
@@ -242,6 +255,16 @@ class _ClientFormPageState extends ConsumerState<ClientFormPage> {
                 onChanged: lists.isEmpty ? null : (v) => setState(() => _priceListId = v),
               );
             }),
+            // Solo el administrador crea listas: se abren en otra pestaña para no perder lo cargado acá.
+            if (ref.watch(sessionUserProvider).isAdmin)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Crear o editar listas de precios'),
+                  onPressed: () => launchUrl(Uri.base.resolve('/precios.html'), webOnlyWindowName: '_blank'),
+                ),
+              ),
 
             const SectionTitle('Recordatorios'),
             SwitchListTile(
