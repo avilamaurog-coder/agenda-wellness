@@ -74,6 +74,10 @@
   .ped .cli{color:var(--head);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ped .tot{color:var(--head);font-weight:700;text-align:right;white-space:nowrap}
   .ped .det{grid-column:2 / 4;font-size:12.5px;color:var(--muted)}
+  .ped .rap{grid-column:2 / 4;display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .ped .rap .btn{padding:5px 10px;font-size:12.5px;border-radius:8px}
+  .ped .rap .btn.hecho{background:rgba(123,197,154,.15);color:#7BC59A;border:1px solid rgba(123,197,154,.35)}
+  .ped .rap .formas{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--muted)}
   .pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
   .st-presupuesto{background:rgba(143,184,222,.15);color:var(--info)}
   .st-recibido{background:rgba(232,194,122,.16);color:var(--warn)}
@@ -462,11 +466,64 @@ function pintarLista(){
     if (p.delivery_date) ent += " " + fecha(p.delivery_date) + (p.delivery_slot ? " · " + p.delivery_slot : "");
     det.appendChild(document.createTextNode("  " + ent + (p.origin === "catalogo" ? " · desde el catálogo" : "") + (p.paid ? " · cobrado" : "")));
     d.appendChild(det);
+    if (estado.edita) d.appendChild(botonesRapidos(p));
     d.addEventListener("click", function(){ abrir(p); });
     d.addEventListener("keydown", function(ev){ if (ev.key === "Enter") abrir(p); });
     cont.appendChild(d);
   });
 }
+/* Botones rápidos de recepción en cada pedido: reimprimir, cobrado y entregado (sin abrir el pedido). */
+function botonesRapidos(p){
+  var cont = el("div", "rap");
+  cont.addEventListener("click", function(ev){ ev.stopPropagation(); });
+  cont.addEventListener("keydown", function(ev){ ev.stopPropagation(); });
+  function boton(txt, cls, fn, titulo){ var b = el("button", "btn sec" + (cls ? " " + cls : ""), txt); b.type = "button"; if (titulo) b.title = titulo; b.addEventListener("click", fn); cont.appendChild(b); return b; }
+  function pintar(){
+    cont.innerHTML = "";
+    boton("🖨 Reimprimir", "", function(){ reimprimir(p, this); }, "Imprime de nuevo el ticket con precios");
+    if (p.status !== "cancelado") {
+      if (p.paid) boton("✓ Cobrado" + (p.payment_method ? " · " + FORMAS[p.payment_method] : ""), "hecho", function(){ cobrarRapido(p, null, this); }, "Tocá para desmarcar el cobro");
+      else boton("💵 Cobrado", "", function(){ elegirForma(); });
+    }
+    if (p.status === "confirmado" || p.status === "en_camino") boton("✅ Entregado", "", function(){ entregarRapido(p, this); });
+    else if (p.status === "entregado") boton("✓ Entregado", "hecho", function(){}, "Ya está entregado").disabled = true;
+  }
+  function elegirForma(){
+    cont.innerHTML = "";
+    var f = el("div", "formas"); f.appendChild(document.createTextNode("¿Cómo pagó " + plata(p.total) + "?"));
+    Object.keys(FORMAS).forEach(function(k){ var b = el("button", "btn sec", FORMAS[k]); b.type = "button"; b.addEventListener("click", function(){ cobrarRapido(p, k, b); }); f.appendChild(b); });
+    var x = el("button", "btn sec", "✕"); x.type = "button"; x.title = "Cancelar"; x.addEventListener("click", pintar); f.appendChild(x);
+    cont.appendChild(f);
+  }
+  pintar();
+  return cont;
+}
+async function cobrarRapido(p, forma, b){
+  if (!forma && !confirm("¿Desmarcar el cobro del pedido " + num(p) + "? Se saca de Reportes.")) return;
+  if (b) b.disabled = true;
+  var r = await sb.rpc("agenda_pedido_cobrar", { p_id: p.id, p_forma: forma });
+  if (r.error) { if (b) b.disabled = false; return msg("msg", "err", r.error.message || "No pudimos marcar el cobro."); }
+  Object.assign(p, r.data); pintarLista();
+  msg("msg", "ok", forma ? "Pedido " + num(p) + " cobrado con " + FORMAS[forma] + " (" + plata(p.total) + ")." : "Pedido " + num(p) + ": cobro desmarcado.");
+}
+async function entregarRapido(p, b){
+  if (!confirm("¿Marcar el pedido " + num(p) + " de " + (p.client_name || "") + " como entregado? Se descuenta el stock de los productos y ya no se va a poder editar." + (p.paid ? "" : "\n\nOjo: todavía no está marcado como cobrado."))) return;
+  b.disabled = true;
+  var r = await sb.rpc("agenda_pedido_estado", { p_id: p.id, p_estado: "entregado" });
+  if (r.error) { b.disabled = false; return msg("msg", "err", r.error.message || "No pudimos marcarlo como entregado."); }
+  Object.assign(p, r.data); pintarLista(); recargarProductos();
+  msg("msg", "ok", "Pedido " + num(p) + " entregado. Stock actualizado.");
+}
+async function reimprimir(p, b){
+  b.disabled = true;
+  try {
+    var r = await sb.from("order_items").select("*").eq("order_id", p.id).order("sort");
+    if (r.error) throw r.error;
+    imprimir(true, Object.assign({}, p, { items: (r.data || []).map(function(x){ return { item_type: x.item_type, ref_id: x.ref_id, code: x.code, name: x.name, qty: Number(x.qty), unit_price: Number(x.unit_price), discount: Number(x.discount) }; }) }), true);
+  } catch (e) { console.error(e); msg("msg", "err", "No pudimos reimprimir el pedido " + num(p) + ". Abrilo y tocá Ticket."); }
+  setTimeout(function(){ b.disabled = false; }, 1500);
+}
+
 $("buscar").addEventListener("input", pintarLista);
 ["fEstado","fCuando"].forEach(function(id){ $(id).addEventListener("change", pintarLista); });
 
@@ -809,7 +866,7 @@ async function cambiarEstado(a){
 $("btnDuplicar").addEventListener("click", function(){ var e = estado.ed; abrir(Object.assign({}, e, { items: e.items }), true); });
 
 /* Historial */
-var EVENTOS = { creado:"Creado", editado:"Editado", estado:"Estado", whatsapp:"Aviso por WhatsApp", impreso:"Impreso", stock:"Stock descontado" };
+var EVENTOS = { creado:"Creado", editado:"Editado", estado:"Estado", whatsapp:"Aviso por WhatsApp", impreso:"Impreso", stock:"Stock descontado", cobro:"Cobro" };
 async function recargarProductos(){
   var r = await sb.from("products").select("id,stock").eq("is_active", true).limit(5000); if (r.error) return;
   var m = {}; (r.data || []).forEach(function(p){ m[p.id] = p.stock; });
@@ -821,6 +878,7 @@ function pintarEventos(){
     var d = new Date(x.created_at), t = d.toLocaleDateString("es-AR") + " " + d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
     var dt = x.detail || {};
     var extra = x.event === "estado" && x.detail ? ": " + (ESTADOS[dt.a] || dt.a)
+      : x.event === "cobro" ? ": " + (dt.a || "") + (dt.forma ? " con " + (FORMAS[dt.forma] || dt.forma) : "")
       : x.event === "stock" ? ": " + (dt.descontado || []).map(function(s){ return s.cant + " × " + s.producto + " (quedan " + s.quedan + ")"; }).join(", ")
           + ((dt.faltantes || []).length ? " · faltaron " + dt.faltantes.map(function(s){ return s.faltaron + " de " + s.producto; }).join(", ") : "")
       : dt.tipo ? ": " + dt.tipo : dt.origen === "catalogo" ? " desde el catálogo" : "";
@@ -873,7 +931,7 @@ $("btnWa").addEventListener("click", function(){
 });
 
 /* Ticket térmico 80 mm y remito */
-function imprimir(conPrecios, pedido){
+function imprimir(conPrecios, pedido, reimpresion){
   var e = pedido || estado.ed, c = estado.centro, t = $("ticket"); t.innerHTML = "";
   function linea(cls, txt){ var d = el("div", cls, txt); t.appendChild(d); return d; }
   function par(a, b, cls){ var d = el("div", "r" + (cls ? " " + cls : "")); d.appendChild(el("span", null, a)); d.appendChild(el("span", null, b)); t.appendChild(d); }
@@ -917,7 +975,7 @@ function imprimir(conPrecios, pedido){
   }
   if (e.notes_client) { t.appendChild(el("hr")); linea("", e.notes_client); }
   t.appendChild(el("hr")); linea("c", "¡Gracias por tu compra!"); linea("c", " ");
-  if (pedido) sb.from("order_events").insert({ order_id: e.id, event: "impreso", detail: { tipo: "ticket", automatico: true } }).then(function(){});
+  if (pedido) sb.from("order_events").insert({ order_id: e.id, event: "impreso", detail: reimpresion ? { tipo: "ticket (reimpresión)" } : { tipo: "ticket", automatico: true } }).then(function(){});
   else registrar("impreso", { tipo: conPrecios ? "ticket" : "remito" });
   var img = t.querySelector("img");
   if (img && !img.complete) { img.onload = img.onerror = function(){ window.print(); }; } else window.print();
