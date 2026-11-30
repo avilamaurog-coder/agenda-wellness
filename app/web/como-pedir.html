@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>¿Cómo hago mi pedido?</title>
+<meta property="og:title" content="¿Cómo hago mi pedido desde el catálogo?">
+<meta property="og:description" content="Video corto, paso a paso: elegí, armá tu pedido y mandalo por WhatsApp.">
+<meta property="og:image" content="https://agenda.grupocapybara.online/videos/como-pedir-portada.jpg">
+<meta property="og:type" content="video.other">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<!--
+  GRUPO CAPYBARA · Agenda Wellness · Video "Cómo hacer tu pedido desde el catálogo" (30/11/2026)
+  /como-pedir?c=<centro>[&l=<enlace de lista>]  → lo ve el cliente: el video y el botón "Ir al catálogo".
+  /como-pedir.html?c=<centro>&compartir=1       → lo abre el centro desde la app (Más → Video: cómo hacer
+                                                   un pedido): botones para compartir el video o el link.
+  El video (videos/como-pedir.mp4, 1080×1920, 41 s) es genérico, con un centro de muestra: sirve para todos
+  los centros. Se arma con agenda-wellness/video-tutorial (ver LEEME de esa carpeta).
+-->
+<style>
+  :root{--bg:#141416;--card:#1C1E22;--card2:#23262b;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  [hidden]{display:none!important}
+  .wrap{max-width:900px;margin:0 auto;padding:16px 16px 110px}
+  .top{display:flex;align-items:center;gap:12px;margin:4px 0 14px}
+  .top img{width:52px;height:52px;border-radius:50%;object-fit:contain;background:#fff;border:2px solid var(--gold)}
+  .top b{font:700 20px 'Playfair Display',Georgia,serif;color:var(--head)}
+  h1{font:700 28px/1.2 'Playfair Display',Georgia,serif;color:var(--head);margin:4px 0 6px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .cols{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:22px;align-items:start}
+  @media (max-width:760px){.cols{grid-template-columns:1fr}}
+  video{width:100%;max-width:360px;aspect-ratio:9/16;border-radius:18px;background:#000;display:block;margin:0 auto;border:1px solid var(--line)}
+  .caja{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+  .caja h2{font-size:15px;margin:0 0 8px;color:var(--head)}
+  ol{margin:0;padding-left:20px}ol li{margin:4px 0}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:11px;padding:11px 16px;font-weight:700;cursor:pointer;background:var(--gold);color:#141416;text-decoration:none;font-size:15px}
+  .btn.sec{background:transparent;color:var(--head);border:1px solid rgba(255,255,255,.2)}
+  .btn.wa{background:#25D366;color:#0b2914}
+  .btn.grande{width:100%;padding:14px;font-size:17px}
+  .acciones{display:flex;flex-wrap:wrap;gap:8px}
+  .nota{color:var(--muted);font-size:13.5px}
+  .msg{margin-top:8px;font-size:14px}.msg.ok{color:var(--ok)}.msg.err{color:var(--err)}
+  input.link{width:100%;background:#121214;border:1px solid rgba(255,255,255,.14);border-radius:10px;color:var(--txt);padding:9px 10px;font:inherit;margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="btn sec" href="/" id="volver" hidden style="margin-bottom:12px">← Volver a la agenda</a>
+  <div class="top" id="marca" hidden></div>
+  <h1>¿Cómo hago mi pedido?</h1>
+  <p class="sub">En menos de un minuto: elegí lo que quieras del catálogo, armá tu pedido y mandalo por WhatsApp.</p>
+  <div class="cols">
+    <video id="video" controls playsinline preload="metadata" poster="/videos/como-pedir-portada.jpg">
+      <source src="/videos/como-pedir.mp4" type="video/mp4">
+    </video>
+    <div>
+      <div class="caja" id="zonaCentro" hidden>
+        <h2>Compartilo con tus clientes</h2>
+        <p class="nota">El video sirve para estados de WhatsApp, Instagram o para mandarlo en un chat. El link abre esta página con el video y un botón que va directo a <b>tu</b> catálogo.</p>
+        <div class="acciones">
+          <button class="btn wa" type="button" id="btnVideo">Compartir el video</button>
+          <a class="btn" id="btnBajar" href="/videos/como-pedir.mp4" download="como-hacer-tu-pedido.mp4">Descargar video</a>
+        </div>
+        <input class="link" id="link" readonly aria-label="Link de esta página para tus clientes" onclick="this.select()">
+        <div class="acciones">
+          <a class="btn wa" id="btnLinkWa" target="_blank" rel="noopener">Mandar el link por WhatsApp</a>
+          <button class="btn sec" type="button" id="btnCopiar">Copiar link</button>
+        </div>
+        <div class="msg" id="msg"></div>
+      </div>
+      <div class="caja">
+        <h2>Paso a paso</h2>
+        <ol>
+          <li>Abrí el link del catálogo.</li>
+          <li>Mirá los servicios, combos y productos.</li>
+          <li>Tocá <b>Agregar</b> en lo que quieras; con <b>+</b> y <b>−</b> elegís la cantidad.</li>
+          <li>Tocá <b>Ver mi pedido</b>.</li>
+          <li>Elegí si es un <b>pedido</b> o un <b>presupuesto</b>.</li>
+          <li>Completá tu nombre, tu WhatsApp y cómo lo recibís.</li>
+          <li>Tocá <b>Enviar por WhatsApp</b> y mandá el mensaje.</li>
+        </ol>
+      </div>
+      <a class="btn grande" id="irCatalogo" hidden>Ir al catálogo y hacer mi pedido</a>
+    </div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+"use strict";
+var SB_URL = "https://qmjrndimibjoxrigvmgt.supabase.co";
+var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFtanJuZGltaWJqb3hyaWd2bWd0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyODY1MTQsImV4cCI6MjExMDg2MjUxNH0.HNS36EbHA7FO84XTXsr6JN9CElkwoep8CbBd8wDm84c";
+var SITIO = "https://agenda.grupocapybara.online";
+function $(id){ return document.getElementById(id); }
+function msg(tipo, t){ $("msg").className = "msg " + (tipo||""); $("msg").textContent = t || ""; }
+var q = new URLSearchParams(location.search);
+var cid = /^[0-9a-f-]{36}$/i.test(q.get("c") || "") ? q.get("c") : null;
+var lista = /^[0-9a-f]{20,64}$/i.test(q.get("l") || "") ? q.get("l") : null;
+var extra = cid ? "?c=" + cid + (lista ? "&l=" + lista : "") : "";
+
+if (cid) { $("irCatalogo").href = "/catalogo" + extra; $("irCatalogo").hidden = false; }
+
+// Nombre y logo del centro (si el catálogo está abierto).
+if (cid) {
+  supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+    .rpc("public_catalog", { p_center: cid }).then(function(r){
+      if (r.error || !r.data || !r.data.center) return;
+      var c = r.data.center, m = $("marca");
+      if (c.logo_url) { var im = document.createElement("img"); im.src = c.logo_url; im.alt = ""; m.appendChild(im); }
+      var b = document.createElement("b"); b.textContent = c.name || ""; m.appendChild(b); m.hidden = false;
+      document.title = "¿Cómo hago mi pedido? · " + (c.name || "");
+    });
+}
+
+/* Modo centro (desde la app): compartir el video o el link. */
+if (q.get("compartir") === "1") {
+  $("volver").hidden = false; $("zonaCentro").hidden = false; $("irCatalogo").textContent = "Ver mi catálogo";
+  var link = SITIO + "/como-pedir" + extra;
+  $("link").value = link;
+  var texto = "🛍️ ¿Cómo hacer tu pedido desde nuestro catálogo? Mirá este video cortito y armá el tuyo 👉 " + link;
+  $("btnLinkWa").href = "https://wa.me/?text=" + encodeURIComponent(texto);
+  $("btnCopiar").addEventListener("click", async function(){
+    try { await navigator.clipboard.writeText(link); } catch (e) { $("link").select(); document.execCommand("copy"); }
+    msg("ok", "Link copiado.");
+  });
+  $("btnVideo").addEventListener("click", async function(){
+    msg("", "Preparando el video…");
+    try {
+      var b = await fetch("/videos/como-pedir.mp4").then(function(r){ if (!r.ok) throw new Error(r.status); return r.blob(); });
+      var f = new File([b], "como-hacer-tu-pedido.mp4", { type: "video/mp4" });
+      if (!(navigator.canShare && navigator.canShare({ files: [f] }))) { msg("err", "Este navegador no puede compartir archivos. Usá «Descargar video» y subilo desde la galería."); return; }
+      try { await navigator.clipboard.writeText(texto); } catch (e) {}
+      await navigator.share({ files: [f], text: texto });
+      msg("ok", "Listo. Para tu estado elegí WhatsApp → Mi estado. El texto con el link quedó copiado, por si querés pegarlo.");
+    } catch (e) { if (e && e.name === "AbortError") msg(); else msg("err", "No se pudo compartir el video. Probá con «Descargar video»."); }
+  });
+}
+})();
+</script>
+</body>
+</html>

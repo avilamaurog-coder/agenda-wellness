@@ -97,6 +97,16 @@ class SettingsPage extends ConsumerWidget {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push('/catalogo'),
                 ),
+                // Video "Cómo hacer tu pedido" (página como-pedir.html, 30/11/2026): para compartir con los
+                // clientes (el video para estados, o el link que lleva al catálogo del centro).
+                ListTile(
+                  leading: const Icon(Icons.smart_display_outlined),
+                  title: const Text('Video: cómo hacer un pedido'),
+                  subtitle: const Text('Compartilo con tus clientes o subilo a tu estado'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => launchUrl(Uri.base.resolve('/como-pedir.html?c=${user.centerId}&compartir=1'),
+                      webOnlyWindowName: '_self'),
+                ),
                 if (user.canManageUsers)
                   ListTile(
                     leading: const Icon(Icons.badge_outlined),

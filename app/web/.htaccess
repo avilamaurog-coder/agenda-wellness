@@ -2,6 +2,8 @@
 RewriteEngine On
 # El catálogo público (enlace que se comparte) es una página propia con pedido / presupuesto
 RewriteRule ^catalogo/?$ catalogo.html [L]
+# Video "Cómo hacer tu pedido" (30/11/2026)
+RewriteRule ^como-pedir/?$ como-pedir.html [L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.html [L]
