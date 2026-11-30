@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/config/env.dart';
+import '../../../core/supabase/supabase_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/theme_mode_provider.dart';
 import '../../../core/utils/formatters.dart';
@@ -21,6 +22,58 @@ String catalogLinkFor(AppUser user) {
   final base = Env.catalogUrl;
   if (base.isEmpty || user.centerId.isEmpty) return base;
   return '$base${base.contains('?') ? '&' : '?'}c=${user.centerId}';
+}
+
+/// Antes de compartir el catálogo, deja elegir con qué lista de precios va el enlace (30/11/2026):
+/// General (`?c=<centro>`) o una lista (`&l=<enlace de la lista>`, migración 17). Sin listas en el
+/// centro, devuelve directo el enlace General. null = se cerró sin elegir.
+Future<String?> pickCatalogLink(BuildContext context, WidgetRef ref) async {
+  final user = ref.read(sessionUserProvider);
+  final general = catalogLinkFor(user);
+  if (general.isEmpty) return general;
+  List<({String name, String token})> lists = const [];
+  try {
+    final rows = await ref
+        .read(supabaseClientProvider)
+        .from('price_lists')
+        .select('name,link_token')
+        .order('name', ascending: true);
+    lists = [for (final r in rows) (name: r['name'] as String, token: r['link_token'] as String)];
+  } catch (_) {/* sin listas o sin permiso: va la General */}
+  if (lists.isEmpty || !context.mounted) return general;
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: Text('¿Con qué lista de precios mandás el catálogo?', style: Theme.of(ctx).textTheme.titleMedium),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('El cliente ve solo los precios de esa lista (nunca el nombre de la lista).',
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.storefront_outlined),
+            title: const Text('General'),
+            subtitle: const Text('Precios del catálogo'),
+            onTap: () => Navigator.pop(ctx, general),
+          ),
+          for (final l in lists)
+            ListTile(
+              leading: const Icon(Icons.sell_outlined),
+              title: Text(l.name),
+              onTap: () => Navigator.pop(ctx, '$general&l=${l.token}'),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Cómo se ven los productos: iconos grandes (cuadrícula) o lista. Se recuerda en el dispositivo.
@@ -47,7 +100,6 @@ class CatalogPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(sessionUserProvider);
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -63,7 +115,10 @@ class CatalogPage extends ConsumerWidget {
               IconButton(
                 tooltip: 'Compartir catálogo',
                 icon: const Icon(Icons.ios_share_rounded),
-                onPressed: () => Share.share('Conocé nuestros servicios y promociones 🌿 ${catalogLinkFor(user)}'),
+                onPressed: () async {
+                  final link = await pickCatalogLink(context, ref);
+                  if (link != null) await Share.share('Conocé nuestros servicios y promociones 🌿 $link');
+                },
               ),
           ],
           bottom: const TabBar(tabs: [Tab(text: 'Servicios'), Tab(text: 'Productos'), Tab(text: 'Promociones')]),
@@ -397,16 +452,14 @@ class _PostCard extends ConsumerWidget {
   final PromoPost post;
   final bool canEdit;
 
-  String _shareText(AppUser user) {
+  String _shareText(String url) {
     final until = post.endsOn == null ? '' : '\n⏳ Hasta el ${Fmt.date(post.endsOn!)}';
-    final url = catalogLinkFor(user);
     final link = url.isEmpty ? '' : '\n\n👉 $url';
     return '✨ ${post.title}\n\n${post.body ?? ''}$until$link';
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(sessionUserProvider);
     final p = post;
     final t = Theme.of(context);
     return Card(
@@ -450,7 +503,10 @@ class _PostCard extends ConsumerWidget {
                       ActionChip(
                         avatar: const Icon(Icons.share_rounded, size: 18),
                         label: const Text('Compartir'),
-                        onPressed: () => Share.share(_shareText(user), subject: p.title),
+                        onPressed: () async {
+                          final link = await pickCatalogLink(context, ref);
+                          if (link != null) await Share.share(_shareText(link), subject: p.title);
+                        },
                       ),
                       if (canEdit)
                         ActionChip(
