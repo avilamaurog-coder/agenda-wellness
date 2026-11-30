@@ -20,6 +20,11 @@
   - Paso 2: imágenes. Una por una desde el listado, o varias juntas nombrando cada archivo con el código
     del producto (ej. A001.jpg). Se guardan donde las guarda la app (showcase/<centro>/products/).
   - Requiere la migración 11_productos_codigo.sql (columna products.code).
+  - 30/11/2026: código automático y listas de precios en la planilla.
+    · Código vacío = la base le asigna el siguiente número del centro (migración 22). Si el nombre coincide
+      exacto con un producto existente, se actualiza ese (no se duplica).
+    · Una columna por lista de precios del centro ("Precio <lista>"): número = precio fijo en esa lista,
+      vacío = no se toca, "-" = se quita el precio fijo (vuelve a la regla de la lista). Solo administrador.
 -->
 <style>
   :root{--bg:#141416;--card:#1C1E22;--line:rgba(255,255,255,.09);--txt:#EAE2D2;--head:#F3EFE7;--muted:#A1A9B1;--gold:#D4A64A;--gold2:#E0B865;--ok:#7BC59A;--err:#E8907E;--info:#8FB8DE}
@@ -114,10 +119,12 @@
   <!-- Paso 1: planilla -->
   <div class="box">
     <h2>1 · Subir la planilla</h2>
-    <p class="sub">Excel (.xlsx o .xls) o CSV con cuatro columnas: <b>Código · Nombre del producto · Precio · Stock</b>. La primera fila puede tener los títulos.</p>
+    <p class="sub">Excel (.xlsx o .xls) o CSV con las columnas <b>Código · Nombre del producto · Precio · Stock</b> y, si querés, una columna <b>Precio &lt;lista&gt;</b> por cada lista de precios. Bajá la planilla modelo: ya trae las columnas de tus listas.</p>
     <ol class="pasos">
       <li>Si el <b>código ya existe</b>, se actualizan nombre, precio y stock de ese producto.</li>
+      <li>Si el código está <b>vacío</b>, el producto recibe solo el <b>siguiente número</b> (ej. 100037). Si el nombre es igual al de un producto que ya tenés, se actualiza ese.</li>
       <li>Si el código es <b>nuevo</b>, se crea el producto (activo y visible en el catálogo).</li>
+      <li>Columnas de listas: un número es el <b>precio fijo</b> en esa lista; vacío no cambia nada; un guion <b>-</b> quita el precio fijo (vuelve a la regla de la lista).</li>
       <li>Los productos que <b>no están</b> en la planilla quedan como están.</li>
     </ol>
     <div class="acciones">
@@ -134,7 +141,7 @@
       <div class="resumen" id="resumen"></div>
       <div class="tablewrap">
         <table>
-          <thead><tr><th>Fila</th><th>Código</th><th>Nombre</th><th class="r">Precio</th><th class="r">Stock</th><th>Qué pasa</th></tr></thead>
+          <thead id="cabVista"></thead>
           <tbody id="filasVista"></tbody>
         </table>
       </div>
@@ -204,7 +211,9 @@ function normal(s){ return String(s == null ? "" : s).toLowerCase().normalize("N
 })();
 var sb = supabase.createClient(SB_URL, SB_KEY, { auth: { storageKey: CLAVE_SESION, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 
-var estado = { centro: null, productos: [], vista: [], subiendoId: null };
+var estado = { centro: null, productos: [], vista: [], subiendoId: null, listas: [], fijos: {} };
+/* Precio fijo de un producto en una lista (o undefined si no tiene). */
+function fijo(pid, lid){ return estado.fijos[pid] ? estado.fijos[pid][lid] : undefined; }
 
 /* ---------- ingreso ---------- */
 async function arrancar(){
@@ -242,8 +251,21 @@ async function cargarProductos(){
     return;
   }
   estado.productos = r.data || [];
+  // Listas de precios del centro y sus precios fijos (si fallan, la planilla sigue andando sin listas).
+  var rl = await sb.from("price_lists").select("id,name").order("name");
+  estado.listas = rl.error ? [] : (rl.data || []);
+  estado.fijos = {};
+  if (estado.listas.length) {
+    for (var desde = 0; ; desde += 1000) {
+      var ri = await sb.from("price_list_items").select("list_id,product_id,price").range(desde, desde + 999);
+      if (ri.error) { console.error(ri.error); break; }
+      (ri.data || []).forEach(function(x){ (estado.fijos[x.product_id] = estado.fijos[x.product_id] || {})[x.list_id] = Number(x.price); });
+      if (!ri.data || ri.data.length < 1000) break;
+    }
+  }
   pintarLista();
 }
+function tituloLista(l){ return "Precio " + l.name; }
 
 /* ---------- planilla: lectura ---------- */
 var COLUMNAS = {
@@ -284,82 +306,128 @@ function procesar(filas){
   if (!filas.length) return msg("msgPlanilla", "err", "La planilla está vacía.");
   // ¿La primera fila son títulos? Se busca cada columna por su nombre; si no, se usa el orden A-B-C-D.
   var pos = { code: 0, name: 1, price: 2, stock: 3 }, primera = filas[0].map(normal), encontrados = 0, ini = 0;
-  var conTitulos = {};
+  var conTitulos = {}, usadas = {};
+  // Columnas de listas de precios: "Precio Mayorista", "Lista Mayorista" o solo "Mayorista".
+  var colListas = [];
+  estado.listas.forEach(function(l){
+    var nombres = [normal(tituloLista(l)), normal("lista " + l.name), normal(l.name)];
+    var i = primera.findIndex(function(t, k){ return !usadas[k] && nombres.indexOf(t) >= 0; });
+    if (i >= 0) { usadas[i] = true; colListas.push({ lista: l, col: i }); }
+  });
   Object.keys(COLUMNAS).forEach(function(k){
-    var i = primera.findIndex(function(t){ return COLUMNAS[k].indexOf(t) >= 0; });
-    if (i < 0) i = primera.findIndex(function(t){ return t && COLUMNAS[k].some(function(n){ return n.length > 3 && t.indexOf(n) === 0; }); });
-    if (i >= 0) { conTitulos[k] = i; encontrados++; }
+    var i = primera.findIndex(function(t, j){ return !usadas[j] && COLUMNAS[k].indexOf(t) >= 0; });
+    if (i < 0) i = primera.findIndex(function(t, j){ return !usadas[j] && t && COLUMNAS[k].some(function(n){ return n.length > 3 && t.indexOf(n) === 0; }); });
+    if (i >= 0) { conTitulos[k] = i; usadas[i] = true; encontrados++; }
   });
   if (encontrados >= 2) {
     ini = 1;
     Object.keys(pos).forEach(function(k){ if (conTitulos[k] != null) pos[k] = conTitulos[k]; else pos[k] = -1; });
     if (pos.name < 0) return msg("msgPlanilla", "err", "No encontramos la columna del nombre del producto. Usá los títulos: Código, Nombre, Precio, Stock.");
-  } else if (primera.every(function(t){ return isNaN(numero(t)) || t === ""; }) && isNaN(numero(filas[0][2]))) {
-    ini = 1; // primera fila con títulos que no reconocemos: se saltea y se usa el orden de columnas
+  } else {
+    colListas = [];
+    if (primera.every(function(t){ return isNaN(numero(t)) || t === ""; }) && isNaN(numero(filas[0][2]))) ini = 1; // títulos que no reconocemos: se usa el orden de columnas
   }
+  // Títulos que parecen de una lista pero no coinciden con ninguna del centro: se avisa.
+  var ignoradas = ini ? filas[0].filter(function(t, k){ var n = normal(t); return n && !usadas[k] && /^(precio|lista) /.test(n); }).map(texto) : [];
+  estado.colListas = colListas;
 
   // Índices de lo que ya existe
-  var porCodigo = {}, porNombreSinCodigo = {};
+  var porCodigo = {}, porNombre = {};
   estado.productos.forEach(function(p){
     if (p.code) porCodigo[normal(p.code)] = p;
-    else if (!porNombreSinCodigo[normal(p.name)]) porNombreSinCodigo[normal(p.name)] = p;
+    if (!porNombre[normal(p.name)]) porNombre[normal(p.name)] = p;
   });
 
-  var vistos = {}, vista = [];
+  var vistos = {}, nombresSinCodigo = {}, usados = {}, vista = [];
   for (var i = ini; i < filas.length; i++) {
     var f = filas[i];
     var r = { fila: i + 1, code: pos.code >= 0 ? codigo(f[pos.code]) : "", name: texto(f[pos.name]),
-              price: pos.price >= 0 ? numero(f[pos.price]) : null, stock: pos.stock >= 0 ? numero(f[pos.stock]) : null, errores: [] };
+              price: pos.price >= 0 ? numero(f[pos.price]) : null, stock: pos.stock >= 0 ? numero(f[pos.stock]) : null,
+              listas: {}, errores: [] };
     if (!r.name) r.errores.push("falta el nombre");
     if (r.name.length > 150) r.errores.push("nombre muy largo");
-    if (!r.code) r.errores.push("falta el código");
     if (r.price == null) r.errores.push("falta el precio");
     else if (isNaN(r.price) || r.price < 0) r.errores.push("precio inválido");
     if (r.stock != null && (isNaN(r.stock) || r.stock < 0)) r.errores.push("stock inválido");
     else if (r.stock != null) r.stock = Math.round(r.stock);
-    var k = normal(r.code);
+    colListas.forEach(function(c){
+      var v = texto(f[c.col]);
+      if (v === "") return;                                   // vacío: no se toca
+      if (/^[-–—xX]$/.test(v)) { r.listas[c.lista.id] = null; return; } // guion: se quita el precio fijo
+      var n = numero(f[c.col]);
+      if (isNaN(n) || n < 0) r.errores.push("precio inválido en " + c.lista.name);
+      else r.listas[c.lista.id] = Math.round(n * 100) / 100;
+    });
+    var k = normal(r.code), kn = normal(r.name);
     if (r.code && vistos[k]) r.errores.push("código repetido (fila " + vistos[k] + ")");
     if (r.code && !vistos[k]) vistos[k] = r.fila;
+    if (!r.code && r.name && nombresSinCodigo[kn]) r.errores.push("nombre repetido sin código (fila " + nombresSinCodigo[kn] + ")");
+    if (!r.code && r.name && !nombresSinCodigo[kn]) nombresSinCodigo[kn] = r.fila;
 
     if (!r.errores.length) {
-      var ex = porCodigo[k], porNombre = false;
-      if (!ex && porNombreSinCodigo[normal(r.name)]) { ex = porNombreSinCodigo[normal(r.name)]; porNombre = true; delete porNombreSinCodigo[normal(r.name)]; }
+      // Con código: se busca por código. Sin código: por nombre exacto (si no existe, se crea con código automático).
+      var ex = r.code ? porCodigo[k] : porNombre[kn];
+      if (ex && usados[ex.id]) { r.errores.push("este producto ya está en la fila " + usados[ex.id]); r.accion = "error"; vista.push(r); continue; }
+      if (ex) usados[ex.id] = r.fila;
       r.existente = ex || null;
       if (!ex) r.accion = "nuevo";
-      else if (!porNombre && ex.name === r.name && Number(ex.price) === r.price && (r.stock == null || ex.stock === r.stock)) r.accion = "igual";
-      else r.accion = porNombre ? "asignar" : "actualiza";
+      else {
+        var cambiaLista = Object.keys(r.listas).some(function(lid){ var a = fijo(ex.id, lid); return r.listas[lid] === null ? a !== undefined : a !== r.listas[lid]; });
+        r.accion = (ex.name === r.name && Number(ex.price) === r.price && (r.stock == null || ex.stock === r.stock) && !cambiaLista) ? "igual" : "actualiza";
+      }
     } else r.accion = "error";
     vista.push(r);
   }
   if (!vista.length) return msg("msgPlanilla", "err", "No encontramos filas con productos debajo de los títulos.");
   estado.vista = vista;
   pintarVista();
-  msg("msgPlanilla", "ok", "Leímos " + vista.length + " filas. Revisá la vista previa y tocá «Guardar productos».");
+  var t = "Leímos " + vista.length + " filas";
+  t += colListas.length ? " y " + colListas.length + (colListas.length === 1 ? " lista de precios (" : " listas de precios (") + colListas.map(function(c){ return c.lista.name; }).join(", ") + ")." : ".";
+  if (ignoradas.length) t += "\nOjo: no hay ninguna lista que se llame como estas columnas, no se usan: " + ignoradas.join(", ") + ".";
+  t += "\nRevisá la vista previa y tocá «Guardar productos».";
+  msg("msgPlanilla", ignoradas.length ? "err" : "ok", t);
 }
 
 function pintarVista(){
-  var c = { nuevo:0, actualiza:0, asignar:0, igual:0, error:0 };
+  var c = { nuevo:0, actualiza:0, igual:0, error:0 }, cols = estado.colListas || [];
   estado.vista.forEach(function(r){ c[r.accion]++; });
   var res = $("resumen"); res.innerHTML = "";
   if (c.nuevo) res.appendChild(el("span", "chip nuevo", c.nuevo + " nuevos"));
-  if (c.actualiza + c.asignar) res.appendChild(el("span", "chip act", (c.actualiza + c.asignar) + " se actualizan"));
+  if (c.actualiza) res.appendChild(el("span", "chip act", c.actualiza + " se actualizan"));
   if (c.igual) res.appendChild(el("span", "chip igual", c.igual + " sin cambios"));
   if (c.error) res.appendChild(el("span", "chip err", c.error + " con errores (no se guardan)"));
+
+  var cab = $("cabVista"); cab.innerHTML = "";
+  var trc = el("tr");
+  ["Fila","Código","Nombre"].forEach(function(t){ trc.appendChild(el("th", null, t)); });
+  trc.appendChild(el("th", "r", "Precio")); trc.appendChild(el("th", "r", "Stock"));
+  cols.forEach(function(col){ trc.appendChild(el("th", "r", col.lista.name)); });
+  trc.appendChild(el("th", null, "Qué pasa")); cab.appendChild(trc);
 
   var tb = $("filasVista"); tb.innerHTML = "";
   // Primero los errores, para que se vean.
   estado.vista.slice().sort(function(a, b){ return (a.accion === "error" ? 0 : 1) - (b.accion === "error" ? 0 : 1) || a.fila - b.fila; }).forEach(function(r){
     var tr = el("tr", r.accion === "error" ? "err" : "");
     tr.appendChild(el("td", null, String(r.fila)));
-    tr.appendChild(el("td", "cod", r.code || "—"));
+    tr.appendChild(el("td", "cod", r.code || (r.existente && r.existente.code) || (r.accion === "nuevo" ? "automático" : "—")));
     var tn = el("td"); if (r.existente && r.existente.name !== r.name) tn.appendChild(el("span", "antes", r.existente.name)); tn.appendChild(document.createTextNode(r.name || "—")); tr.appendChild(tn);
     var tp = el("td", "r"); if (r.existente && Number(r.existente.price) !== r.price) tp.appendChild(el("span", "antes", pesos(r.existente.price))); tp.appendChild(document.createTextNode(isNaN(r.price) ? "?" : pesos(r.price))); tr.appendChild(tp);
     var ts = el("td", "r"); if (r.existente && r.stock != null && r.existente.stock !== r.stock) ts.appendChild(el("span", "antes", r.existente.stock == null ? "—" : String(r.existente.stock))); ts.appendChild(document.createTextNode(r.stock == null ? "—" : isNaN(r.stock) ? "?" : String(r.stock))); tr.appendChild(ts);
-    var q = { nuevo:["chip nuevo","Nuevo"], actualiza:["chip act","Se actualiza"], asignar:["chip act","Se le asigna el código"], igual:["chip igual","Sin cambios"], error:["chip err", r.errores.join(", ")] }[r.accion];
+    cols.forEach(function(col){
+      var td = el("td", "r"), lid = col.lista.id, antes = r.existente ? fijo(r.existente.id, lid) : undefined;
+      if (!(lid in r.listas)) td.textContent = antes === undefined ? "—" : pesos(antes);
+      else {
+        var nuevo = r.listas[lid];
+        if (antes !== undefined && antes !== nuevo) td.appendChild(el("span", "antes", pesos(antes)));
+        td.appendChild(document.createTextNode(nuevo === null ? "por regla" : pesos(nuevo)));
+      }
+      tr.appendChild(td);
+    });
+    var q = { nuevo:["chip nuevo","Nuevo"], actualiza:["chip act","Se actualiza"], igual:["chip igual","Sin cambios"], error:["chip err", r.errores.join(", ")] }[r.accion];
     var tq = el("td"); tq.appendChild(el("span", q[0], q[1])); tr.appendChild(tq);
     tb.appendChild(tr);
   });
-  var guardables = c.nuevo + c.actualiza + c.asignar;
+  var guardables = c.nuevo + c.actualiza;
   $("btnImportar").disabled = !guardables;
   $("btnImportar").textContent = guardables ? "Guardar " + guardables + " producto" + (guardables === 1 ? "" : "s") : "No hay cambios para guardar";
   $("vista").hidden = false;
@@ -368,37 +436,76 @@ function pintarVista(){
 
 /* ---------- planilla: guardar ---------- */
 $("btnImportar").addEventListener("click", async function(){
-  var filas = estado.vista.filter(function(r){ return r.accion === "nuevo" || r.accion === "actualiza" || r.accion === "asignar"; });
+  var filas = estado.vista.filter(function(r){ return r.accion === "nuevo" || r.accion === "actualiza"; });
   if (!filas.length) return;
   var btn = this; btn.disabled = true; $("btnCancelar").disabled = true;
-  var nuevos = 0, actualizados = 0, fallas = [];
+  var nuevos = 0, actualizados = 0, fallas = [], guardados = {};
   // Todas las filas llevan id (el existente o uno nuevo) para guardarlas juntas en tandas de 200.
-  var datos = filas.map(function(r){
-    var d = { id: r.existente ? r.existente.id : crypto.randomUUID(), code: r.code, name: r.name, price: r.price };
-    if (r.stock != null) d.stock = r.stock;
-    return d;
+  // Sin código, el producto nuevo recibe el siguiente número en la base; uno existente conserva el suyo.
+  filas.forEach(function(r){
+    r.id = r.existente ? r.existente.id : crypto.randomUUID();
+    r.dato = { id: r.id, name: r.name, price: r.price };
+    if (r.code) r.dato.code = r.code;
+    if (r.stock != null) r.dato.stock = r.stock;
   });
-  // Las filas sin stock no se pueden mezclar con las que sí tienen en la misma tanda (mismas columnas).
-  var grupos = [datos.filter(function(d){ return "stock" in d; }), datos.filter(function(d){ return !("stock" in d); })];
-  for (var g = 0; g < grupos.length; g++) {
-    for (var i = 0; i < grupos[g].length; i += 200) {
-      var tanda = grupos[g].slice(i, i + 200);
-      msg("msgImportar", "", "Guardando… " + (nuevos + actualizados + fallas.length) + " de " + datos.length);
-      var r = await sb.from("products").upsert(tanda, { onConflict: "id" });
+  // Cada tanda tiene que tener las mismas columnas: se agrupan por las columnas que traen.
+  var grupos = {};
+  filas.forEach(function(r){ var g = Object.keys(r.dato).sort().join(","); (grupos[g] = grupos[g] || []).push(r); });
+  var claves = Object.keys(grupos), hechos = 0;
+  for (var g = 0; g < claves.length; g++) {
+    var grupo = grupos[claves[g]];
+    for (var i = 0; i < grupo.length; i += 200) {
+      var tanda = grupo.slice(i, i + 200);
+      msg("msgImportar", "", "Guardando… " + hechos + " de " + filas.length);
+      var r = await sb.from("products").upsert(tanda.map(function(x){ return x.dato; }), { onConflict: "id" });
+      hechos += tanda.length;
       if (r.error) {
         console.error(r.error);
         var detalle = /products_centro_codigo|duplicate/.test(r.error.message) ? "hay un código que ya usa otro producto" : r.error.message;
-        tanda.forEach(function(d){ fallas.push(d.code + " (" + detalle + ")"); });
-      } else tanda.forEach(function(d){ if (filas.some(function(f){ return f.existente && f.existente.id === d.id; })) actualizados++; else nuevos++; });
+        tanda.forEach(function(x){ fallas.push((x.code || x.name) + " (" + detalle + ")"); });
+      } else tanda.forEach(function(x){ guardados[x.id] = true; if (x.existente) actualizados++; else nuevos++; });
     }
   }
+
+  // Precios por lista (solo de los productos que se guardaron bien).
+  var poner = [], quitar = [], fallasListas = "";
+  filas.forEach(function(r){
+    if (!guardados[r.id]) return;
+    Object.keys(r.listas).forEach(function(lid){
+      var antes = fijo(r.id, lid);
+      if (r.listas[lid] === null) { if (antes !== undefined) quitar.push({ list_id: lid, product_id: r.id }); }
+      else if (antes !== r.listas[lid]) poner.push({ list_id: lid, product_id: r.id, price: r.listas[lid] });
+    });
+  });
+  if (poner.length || quitar.length) msg("msgImportar", "", "Guardando precios de las listas…");
+  for (var j = 0; j < poner.length && !fallasListas; j += 500) {
+    var rp = await sb.from("price_list_items").upsert(poner.slice(j, j + 500), { onConflict: "list_id,product_id" });
+    if (rp.error) { console.error(rp.error); fallasListas = rp.error.message; }
+  }
+  if (!fallasListas && quitar.length) {
+    // Se borran de a una lista por vez.
+    var porLista = {}; quitar.forEach(function(q){ (porLista[q.list_id] = porLista[q.list_id] || []).push(q.product_id); });
+    for (var lid in porLista) {
+      var rq = await sb.from("price_list_items").delete().eq("list_id", lid).in("product_id", porLista[lid]);
+      if (rq.error) { console.error(rq.error); fallasListas = rq.error.message; break; }
+    }
+  }
+  var preciosListas = fallasListas ? 0 : poner.length + quitar.length;
+
   $("btnCancelar").disabled = false;
+  var antesIds = {}; estado.productos.forEach(function(p){ antesIds[p.id] = true; });
   await cargarProductos();
+  // Códigos que asignó la base a los productos nuevos sin código.
+  var asignados = estado.productos.filter(function(p){ return !antesIds[p.id] && guardados[p.id] && !filas.some(function(r){ return r.id === p.id && r.code; }); })
+    .map(function(p){ return p.code + " " + p.name; });
   estado.vista = []; $("vista").hidden = true; $("fPlanilla").value = "";
   var t = "Listo: " + nuevos + " productos nuevos y " + actualizados + " actualizados.";
+  if (asignados.length) t += "\nCódigos asignados (" + asignados.length + "): " + asignados.slice(0, 10).join("; ") + (asignados.length > 10 ? "…" : "") + ". Tocá «Exportar mis productos» para tenerlos en la planilla.";
+  if (preciosListas) t += "\nPrecios de listas guardados: " + preciosListas + ".";
+  if (fallasListas) t += "\nNo se pudieron guardar los precios de las listas: " + (/row-level|security|policy|permission/i.test(fallasListas) ? "solo el administrador del centro puede cambiarlos." : fallasListas);
   if (fallas.length) t += "\nNo se pudieron guardar " + fallas.length + ": " + fallas.slice(0, 10).join("; ") + (fallas.length > 10 ? "…" : "");
   t += "\nAhora podés sumarles imágenes en el paso 2.";
-  msg("msgPlanilla", fallas.length ? "err" : "ok", t);
+  msg("msgPlanilla", fallas.length || fallasListas ? "err" : "ok", t);
   btn.disabled = false;
 });
 $("btnCancelar").addEventListener("click", function(){ estado.vista = []; $("vista").hidden = true; $("fPlanilla").value = ""; msg("msgPlanilla"); });
@@ -412,18 +519,38 @@ zona.addEventListener("dragleave", function(){ zona.classList.remove("encima"); 
 zona.addEventListener("drop", function(ev){ ev.preventDefault(); zona.classList.remove("encima"); var f = ev.dataTransfer.files[0]; if (f) leerPlanilla(f); });
 $("fPlanilla").addEventListener("change", function(){ if (this.files[0]) leerPlanilla(this.files[0]); });
 
-/* Planilla modelo y exportación */
+/* Planilla modelo y exportación: Código · Nombre · Precio · Stock + una columna por lista de precios. */
+function titulos(){ return ["Código","Nombre del producto","Precio","Stock"].concat(estado.listas.map(tituloLista)); }
+function anchos(){ return [{wch:10},{wch:40},{wch:12},{wch:8}].concat(estado.listas.map(function(l){ return { wch: Math.max(12, tituloLista(l).length + 2) }; })); }
+function libro(filas, nombre){
+  var ws = XLSX.utils.aoa_to_sheet(filas); ws["!cols"] = anchos();
+  var ayuda = XLSX.utils.aoa_to_sheet([
+    ["Cómo completar la planilla"],
+    ["Código: dejalo vacío en los productos nuevos y se asigna solo el número siguiente (ej. 100037). Si ponés uno que ya existe, se actualiza ese producto."],
+    ["Nombre del producto y Precio: obligatorios. Precio = precio General (el del catálogo)."],
+    ["Stock: opcional. Vacío no cambia el stock."],
+    ["Columnas «Precio <lista>»: precio fijo del producto en esa lista. Vacío = no se toca (usa la regla de la lista). Un guion - = quita el precio fijo."],
+    ["Las listas se crean en Pedidos → Listas de precios. Después bajá de nuevo la planilla modelo para que aparezca su columna."],
+    ["Solo se lee la primera hoja (Productos)."]
+  ]);
+  ayuda["!cols"] = [{wch:120}];
+  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Productos"); XLSX.utils.book_append_sheet(wb, ayuda, "Cómo completar");
+  XLSX.writeFile(wb, nombre);
+}
 $("btnModelo").addEventListener("click", function(){
-  var ws = XLSX.utils.aoa_to_sheet([["Código","Nombre del producto","Precio","Stock"],["A001","Crema hidratante facial 50 ml",18500,12],["A002","Sérum vitamina C 30 ml",24900,5],["B010","Protector solar FPS 50",21000,20]]);
-  ws["!cols"] = [{wch:12},{wch:40},{wch:12},{wch:8}];
-  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Productos");
-  XLSX.writeFile(wb, "planilla-productos.xlsx");
+  var vacias = estado.listas.map(function(){ return ""; });
+  var ej = estado.listas.map(function(l, i){ return i === 0 ? 16500 : ""; });
+  libro([titulos(),
+         ["","Crema hidratante facial 50 ml",18500,12].concat(ej),
+         ["","Sérum vitamina C 30 ml",24900,5].concat(vacias),
+         ["","Protector solar FPS 50",21000,20].concat(vacias)], "planilla-productos.xlsx");
 });
 $("btnExportar").addEventListener("click", function(){
-  var filas = [["Código","Nombre del producto","Precio","Stock"]].concat(estado.productos.map(function(p){ return [p.code || "", p.name, Number(p.price) || 0, p.stock == null ? "" : p.stock]; }));
-  var ws = XLSX.utils.aoa_to_sheet(filas); ws["!cols"] = [{wch:12},{wch:40},{wch:12},{wch:8}];
-  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Productos");
-  XLSX.writeFile(wb, "mis-productos.xlsx");
+  var filas = [titulos()].concat(estado.productos.map(function(p){
+    return [p.code || "", p.name, Number(p.price) || 0, p.stock == null ? "" : p.stock]
+      .concat(estado.listas.map(function(l){ var v = fijo(p.id, l.id); return v === undefined ? "" : v; }));
+  }));
+  libro(filas, "mis-productos.xlsx");
 });
 
 /* ---------- imágenes ---------- */
